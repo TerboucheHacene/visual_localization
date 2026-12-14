@@ -13,8 +13,6 @@ build:
     python: "3.9"
 
   commands:
-    - git submodule update --init --recursive
     - python3 -m pip install poetry
-    - poetry config virtualenvs.create false
-    - poetry install
+    - poetry install --only docs --no-root
     - poetry run sphinx-build -b html docs _readthedocs/html/

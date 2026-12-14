@@ -1,34 +1,35 @@
 svl.utils
-=================
+=========
 
+Validation helpers, geographic constants, custom exception types, and configuration I/O
+parsers.
 
-
-svl.utils.checks
------------------------
+Validation Checks
+-----------------
 
 .. automodule:: svl.utils.checks
    :members:
    :undoc-members:
    :show-inheritance:
 
-svl.utils.constants
---------------------------
+Constants
+---------
 
 .. automodule:: svl.utils.constants
    :members:
    :undoc-members:
    :show-inheritance:
 
-svl.utils.errors
------------------------
+Exceptions
+----------
 
 .. automodule:: svl.utils.errors
    :members:
    :undoc-members:
    :show-inheritance:
 
-svl.utils.io
--------------------
+I/O Parsers
+-----------
 
 .. automodule:: svl.utils.io
    :members:

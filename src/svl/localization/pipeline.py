@@ -22,15 +22,15 @@ class Pipeline(BasePipeline):
     """Class to run the localization pipeline based on keypoint matching.
 
     The pipeline consists of the following steps:
-    1. Detect keypoints in the drone image
-    2. Match the keypoints with the keypoints in the satellite image
-    3. Estimate the affine transform between the matched keypoints
-    4. Compute the center of the affine transform
-    5. Compute the predicted GPS coordinates based on the center of the affine transform
-    6. Compute the haversine distance between the predicted GPS coordinates and the
-       ground truth GPS coordinates
-    7. Save the visualization of the matching results
 
+    1. Detect keypoints in the drone image.
+    2. Match the keypoints with the keypoints in the satellite image.
+    3. Estimate the projective transform between the matched keypoints.
+    4. Compute the center of the transformed polygon.
+    5. Compute the predicted GPS coordinates based on the center.
+    6. Compute the haversine distance between the predicted GPS coordinates and the
+       ground truth GPS coordinates.
+    7. Save the visualization of the matching results.
 
     Parameters
     ----------
@@ -86,22 +86,17 @@ class Pipeline(BasePipeline):
         Returns
         -------
         Dict[str, Any]
-            the prediction results with the following keys:
-            - is_match: bool
-                whether a match was found
-            - gt_coordinate: GpsCoordinate
-                the ground truth GPS coordinate
-            - predicted_coordinate: GpsCoordinate
-                the predicted GPS coordinate
-            - center: Tuple[int, int]
-                the center of the affine transform
-            - best_dst: np.ndarray
-                the affine transform matrix
-            - matched_image: str
-                the name of the matched satellite image
-            - distance: float
-                the haversine distance between the predicted and ground truth GPS
-                coordinates
+            The prediction results with the following keys:
+
+            - ``is_match`` (bool): whether a match was found
+            - ``gt_coordinate`` (GpsCoordinate): the ground truth GPS coordinate
+            - ``predicted_coordinate`` (GpsCoordinate): the predicted GPS coordinate
+            - ``center`` (Tuple[float, float]): the normalized center of the transform
+            - ``best_dst`` (np.ndarray): the transformed corner coordinates
+            - ``num_inliers`` (int): number of RANSAC homography inliers
+            - ``matched_image`` (GeoSatelliteImage): the matched satellite image
+            - ``distance`` (float): the haversine distance in meters between the
+              predicted and ground truth GPS coordinates
         """
         self.logger.info(f"Processing image {drone_image.name}")
 

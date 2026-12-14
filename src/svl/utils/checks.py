@@ -1,4 +1,7 @@
-from svl.tms.schemas import GpsCoordinate, TileCoordinate
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from svl.utils.constants import (
     MAX_LATITUDE,
     MAX_LONGITUDE,
@@ -15,6 +18,9 @@ from svl.utils.errors import (
     InvalidTileIndexError,
     InvalidZoomLevelError,
 )
+
+if TYPE_CHECKING:
+    from svl.tms.schemas import GpsCoordinate, TileCoordinate
 
 
 def check_zoom_level(zoom_level: int) -> None:

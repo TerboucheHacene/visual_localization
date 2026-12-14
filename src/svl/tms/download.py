@@ -238,14 +238,14 @@ class FlightZoneDownloader:
         """Download the tiles for the flight zone and save them as a mosaic.
 
         This will download the tiles as a set of images and then combine them into a
-        single mosaic image. The output path will have the following structure:
-        |- output_path
-            |- tiles
-                |- x_y_z.png
-                |- ...
-                |- x_y_z.png
-            |- mosaic.mosaic_format
+        single mosaic image. The output path will have the following structure::
 
+            output_path/
+            ├── tiles/
+            │   ├── x_y_z.png
+            │   ├── ...
+            │   └── x_y_z.png
+            └── mosaic.<mosaic_format>
 
         Parameters
         ----------

@@ -1,33 +1,34 @@
-svl.keypoint\_pipeline
-==============================
+svl.keypoint_pipeline
+=====================
 
+Abstractions and implementations for keypoint detection, description, and matching.
 
-svl.keypoint\_pipeline.base
-----------------------------------
+Abstract Base Classes
+---------------------
 
 .. automodule:: svl.keypoint_pipeline.base
    :members:
    :undoc-members:
    :show-inheritance:
 
-svl.keypoint\_pipeline.detection\_and\_description
----------------------------------------------------------
+Detection and Description
+-------------------------
 
 .. automodule:: svl.keypoint_pipeline.detection_and_description
    :members:
    :undoc-members:
    :show-inheritance:
 
-svl.keypoint\_pipeline.matcher
--------------------------------------
+Keypoint Matchers
+-----------------
 
 .. automodule:: svl.keypoint_pipeline.matcher
    :members:
    :undoc-members:
    :show-inheritance:
 
-svl.keypoint\_pipeline.typing
-------------------------------------
+Data Types & Configs
+--------------------
 
 .. automodule:: svl.keypoint_pipeline.typing
    :members:

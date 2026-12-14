@@ -1,34 +1,35 @@
 svl.tms
-===============
+=======
 
+Tile Map Service (TMS) downloading, Web Mercator geographic calculations, and geo-referenced
+data structures.
 
-
-svl.tms.data\_structures
--------------------------------
-
-.. automodule:: svl.tms.data_structures
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-svl.tms.download
------------------------
+Downloaders
+-----------
 
 .. automodule:: svl.tms.download
    :members:
    :undoc-members:
    :show-inheritance:
 
-svl.tms.geo
-------------------
+Data Structures
+---------------
+
+.. automodule:: svl.tms.data_structures
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Geographic Utilities
+--------------------
 
 .. automodule:: svl.tms.geo
    :members:
    :undoc-members:
    :show-inheritance:
 
-svl.tms.schemas
-----------------------
+Schemas
+-------
 
 .. automodule:: svl.tms.schemas
    :members:

@@ -1,0 +1,105 @@
+Visual Localization Pipeline
+============================
+
+This guide explains how SVL localizes drone imagery against a satellite database and how to
+configure each stage of the pipeline.
+
+Localization Workflow
+---------------------
+
+For each drone query image yielded by
+:class:`~svl.localization.drone_streamer.DroneImageStreamer`,
+:class:`~svl.localization.pipeline.Pipeline` performs the following steps:
+
+1. **Query preprocessing**: :class:`~svl.localization.preprocessing.QueryProcessor` resizes
+   and/or warps the drone image.
+2. **Feature extraction**: :class:`~svl.keypoint_pipeline.base.CombinedKeyPointAlgorithm`
+   (e.g. :class:`~svl.keypoint_pipeline.detection_and_description.SuperPointAlgorithm`) detects
+   keypoints and computes descriptors on the query image (database satellite images are
+   pre-described once via ``map_reader.describe_db_images(detector)``).
+3. **Keypoint matching**: :class:`~svl.keypoint_pipeline.base.KeyPointMatcher` (e.g.
+   :class:`~svl.keypoint_pipeline.matcher.SuperGlueMatcher`) matches query keypoints against
+   every satellite image in the map reader.
+4. **Geometric verification**: For candidate images with at least 4 matches,
+   ``cv2.findHomography`` estimates a projective transform (configured via
+   :class:`~svl.localization.base.PipelineConfig`) and projects the four corners of the drone
+   image onto the satellite image.
+5. **Geo-pose estimation**: The centroid of the projected polygon is normalized to ``[0, 1]``
+   and linearly interpolated between the satellite section's top-left and bottom-right GPS
+   corners.
+6. **Evaluation & visualization**: When ground truth is present, Haversine error is computed
+   via :func:`~svl.tms.geo.haversine_distance`, and an optional match plot is saved to disk.
+
+Map Readers & Pipelines
+-----------------------
+
+SVL provides multiple map readers depending on how your satellite imagery is stored:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 25 45
+
+   * - Map Reader
+     - Paired Pipeline
+     - Use Case
+   * - :class:`~svl.localization.map_reader.SatelliteMapReader`
+     - :class:`~svl.localization.pipeline.Pipeline`
+     - Directory of map sections with a CSV metadata file (e.g. ``data/map/``).
+   * - :class:`~svl.localization.map_reader.TileSatelliteMapReader`
+     - :class:`~svl.localization.tile_pipeline.TilePipeline`
+     - Directory of Web Mercator TMS tiles named ``x_y_z.png``.
+   * - :class:`~svl.localization.map_reader.MosaicSatelliteMapReader`
+     - Custom / single-image
+     - Stitches TMS tiles into a single :class:`~svl.tms.data_structures.Mosaic` object.
+
+Query Preprocessing
+-------------------
+
+:class:`~svl.localization.preprocessing.QueryProcessor` accepts an ordered list of
+``processings`` (``"resize"``, ``"warp"``):
+
+* **Fixed-size resizing**: Provide ``size=(800,)`` (longest edge) or ``size=(width, height)``
+  to resize images using SuperGlue's ``process_resize`` helper.
+* **Resolution-matched resizing (GSD)**: Omit ``size`` and pass both a
+  :class:`~svl.tms.data_structures.CameraModel` and ``satellite_resolution`` (meters/pixel,
+  e.g. from :func:`~svl.tms.geo.resolution_at_zoom_level`). The drone image is scaled based on
+  its altitude and horizontal FOV so its ground sample distance matches the satellite map.
+* **Perspective warping**: Adding ``"warp"`` aligns the query image using the camera intrinsics
+  and gimbal/drone yaw orientation.
+
+.. code-block:: python
+
+   from svl.localization.preprocessing import QueryProcessor
+   from svl.tms.data_structures import CameraModel
+
+   camera = CameraModel(
+       focal_length=4.5 / 1000,
+       resolution_width=3040,
+       resolution_height=4056,
+       hfov_deg=82.9,
+   )
+
+   processor = QueryProcessor(
+       processings=["resize"],
+       camera_model=camera,
+       size=(800,),
+   )
+
+Tuning Homography & Matching
+----------------------------
+
+Use :class:`~svl.localization.base.PipelineConfig`,
+:class:`~svl.keypoint_pipeline.typing.SuperPointConfig`, and
+:class:`~svl.keypoint_pipeline.typing.SuperGlueConfig` to balance recall, precision, and speed:
+
+.. code-block:: python
+
+   import cv2
+   from svl.localization.base import PipelineConfig
+
+   config = PipelineConfig(
+       homography_method=cv2.RANSAC,
+       homography_threshold=5.0,
+       homography_confidence=0.995,
+       homography_max_iter=2000,
+   )

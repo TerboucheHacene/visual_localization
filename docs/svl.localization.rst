@@ -1,9 +1,10 @@
 svl.localization
-========================
+================
 
+Core localization components: satellite map readers, drone query streaming, image
+preprocessing, localization pipelines, and tile-grid dataset generation.
 
-
-svl.localization.base
+Base Classes & Configuration
 ----------------------------
 
 .. automodule:: svl.localization.base
@@ -11,50 +12,50 @@ svl.localization.base
    :undoc-members:
    :show-inheritance:
 
-svl.localization.data
-----------------------------
-
-.. automodule:: svl.localization.data
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-svl.localization.drone\_streamer
----------------------------------------
-
-.. automodule:: svl.localization.drone_streamer
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-svl.localization.map\_reader
------------------------------------
-
-.. automodule:: svl.localization.map_reader
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-svl.localization.pipeline
---------------------------------
+Localization Pipeline
+---------------------
 
 .. automodule:: svl.localization.pipeline
    :members:
    :undoc-members:
    :show-inheritance:
 
-svl.localization.preprocessing
--------------------------------------
+Tile Localization Pipeline
+--------------------------
+
+.. automodule:: svl.localization.tile_pipeline
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Map Readers
+-----------
+
+.. automodule:: svl.localization.map_reader
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Drone Image Streamer
+--------------------
+
+.. automodule:: svl.localization.drone_streamer
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Query Preprocessing
+-------------------
 
 .. automodule:: svl.localization.preprocessing
    :members:
    :undoc-members:
    :show-inheritance:
 
-svl.localization.tile\_pipeline
---------------------------------------
+Geo Data Processor
+------------------
 
-.. automodule:: svl.localization.tile_pipeline
+.. automodule:: svl.localization.data
    :members:
    :undoc-members:
    :show-inheritance:

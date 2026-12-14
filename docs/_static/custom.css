@@ -1,0 +1,94 @@
+/* Custom styles for SVL Sphinx documentation */
+
+/* Slightly wider readable content area */
+.wy-nav-content {
+    max-width: 1000px;
+}
+
+/* Polished figures and images */
+.rst-content .figure,
+.rst-content figure {
+    margin: 1.5rem 0;
+    padding: 0.75rem;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    text-align: center;
+}
+
+.rst-content .figure img,
+.rst-content figure img {
+    border-radius: 4px;
+    max-width: 100%;
+    height: auto;
+}
+
+.rst-content .figure .caption,
+.rst-content figure figcaption {
+    margin-top: 0.6rem;
+    font-size: 0.9rem;
+    color: #475569;
+    font-style: italic;
+}
+
+/* Cleaner API signatures */
+.rst-content dl:not(.docutils) dt.sig {
+    background: #f1f5f9;
+    border-top: 3px solid #1e3a5f;
+    border-radius: 0 4px 4px 0;
+    padding: 6px 10px;
+}
+
+/* Better table wrapping and spacing */
+.wy-table-responsive table td,
+.wy-table-responsive table th {
+    white-space: normal !important;
+}
+
+.rst-content table.docutils {
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: 1.5rem;
+}
+
+.rst-content table.docutils thead th {
+    background-color: #1e3a5f;
+    color: #ffffff;
+}
+
+/* Subtle code block polish */
+.rst-content div[class^="highlight"] {
+    border-radius: 6px;
+    border: 1px solid #e2e8f0;
+}
+
+/* Feature grid on landing page */
+.svl-feature-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 1rem;
+    margin: 1.25rem 0 1.75rem 0;
+}
+
+.svl-feature-card {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-left: 4px solid #1e3a5f;
+    border-radius: 6px;
+    padding: 1rem 1.1rem;
+}
+
+.svl-feature-card h3,
+.svl-feature-card p:first-child {
+    margin-top: 0;
+    margin-bottom: 0.4rem;
+    font-size: 1rem;
+    font-weight: 700;
+    color: #1e3a5f;
+}
+
+.svl-feature-card p:last-child {
+    margin-bottom: 0;
+    font-size: 0.92rem;
+    color: #334155;
+}

@@ -65,7 +65,7 @@ class TileDownloader:
         url = self.format_url(tile)
         file_path = self.format_file_path(tile, output_path)
 
-        response = requests.get(url, stream=True)
+        response = requests.get(url, stream=True, headers=self.headers)
         if response.status_code == 200:
             with open(file_path, "wb") as file:
                 file.write(response.content)
@@ -266,7 +266,10 @@ class FlightZoneDownloader:
         width_in_pixels, height_in_pixels = self.flight_zone.size_in_pixels(
             zoom_level, tile_size
         )
-        mosaic = np.zeros((height_in_pixels, width_in_pixels, 3), dtype=np.uint8)
+        if self.tile_downloader.channels == 3:
+            mosaic = np.zeros((height_in_pixels, width_in_pixels, 3), dtype=np.uint8)
+        else:
+            mosaic = np.zeros((height_in_pixels, width_in_pixels), dtype=np.uint8)
 
         for tile, index in tqdm(
             zip(tiles, indices), total=len(tiles), desc="Downloading"
@@ -279,7 +282,9 @@ class FlightZoneDownloader:
                 j * tile_size : (j + 1) * tile_size, i * tile_size : (i + 1) * tile_size
             ] = image
 
-        self.save_mosaic(mosaic, str(output_path / f"mosaic.{mosaic_format}"))
+        self.save_mosaic(
+            mosaic, str(output_path / f"mosaic.{mosaic_format}"), zoom_level=zoom_level
+        )
 
     def download_flight_zone_as_mosaic(self, zoom_level: int) -> np.ndarray:
         """Download the tiles for the flight zone as a mosaic.
@@ -300,7 +305,10 @@ class FlightZoneDownloader:
         width_in_pixels, height_in_pixels = self.flight_zone.size_in_pixels(
             zoom_level, tile_size
         )
-        mosaic = np.zeros((height_in_pixels, width_in_pixels, 3), dtype=np.uint8)
+        if self.tile_downloader.channels == 3:
+            mosaic = np.zeros((height_in_pixels, width_in_pixels, 3), dtype=np.uint8)
+        else:
+            mosaic = np.zeros((height_in_pixels, width_in_pixels), dtype=np.uint8)
 
         for tile, index in tqdm(
             zip(tiles, indices), total=len(tiles), desc="Downloading"
@@ -329,12 +337,12 @@ class FlightZoneDownloader:
         Tuple[int, int]
             mosaic size (width in tiles, height in tiles)
         """
-        top_left = Tile(
+        top_left = Tile.from_lat_long(
             lat=self.flight_zone.top_left_lat,
             long=self.flight_zone.top_left_long,
             zoom_level=zoom_level,
         )
-        bottom_right = Tile(
+        bottom_right = Tile.from_lat_long(
             lat=self.flight_zone.bottom_right_lat,
             long=self.flight_zone.bottom_right_long,
             zoom_level=zoom_level,
@@ -345,7 +353,9 @@ class FlightZoneDownloader:
         height = y1 - y0 + 1
         return width, height
 
-    def save_mosaic(self, mosaic: np.ndarray, output_path: str) -> None:
+    def save_mosaic(
+        self, mosaic: np.ndarray, output_path: str, zoom_level: int = None
+    ) -> None:
         """Save the mosaic to a file.
 
         Parameters
@@ -354,6 +364,8 @@ class FlightZoneDownloader:
             mosaic np array to save
         output_path : str
             output path where the mosaic will be saved including the format
+        zoom_level : int, optional
+            zoom level used to align GeoTIFF bounds to the actual tile grid
         """
 
         format = output_path.split(".")[-1]
@@ -362,7 +374,7 @@ class FlightZoneDownloader:
                 f"Invalid format: {format}, must be one of {self.AVAILABE_FORMATS}"
             )
         if format == "tiff" or format == "tif":
-            self.save_mosaic_as_geo_tiff(mosaic, output_path)
+            self.save_mosaic_as_geo_tiff(mosaic, output_path, zoom_level=zoom_level)
         else:
             self.save_mosaic_as_image(mosaic, output_path)
 
@@ -380,40 +392,58 @@ class FlightZoneDownloader:
             raise ValueError(f"Output path {output_path} does not exist")
         cv2.imwrite(output_path, mosaic)
 
-    def save_mosaic_as_geo_tiff(self, mosaic: np.ndarray, output_path: str) -> None:
-        """Save the mosaic as a geotiff file.
+    def save_mosaic_as_geo_tiff(
+        self, mosaic: np.ndarray, output_path: str, zoom_level: int = None
+    ) -> None:
+        """Save the mosaic as a north-up GeoTIFF file.
 
         Parameters
         ----------
         mosaic : np.ndarray
-            mosaic
+            mosaic image, shape (H, W, C) or (H, W)
         output_path : str
             output path
+        zoom_level : int, optional
+            if provided, aligns georeferencing bounds to the actual downloaded
+            tile grid extent rather than the unaligned flight_zone corners
         """
         if Path(output_path).parent.exists() is False:
             raise ValueError(f"Output path {output_path} does not exist")
 
-        mosaic = np.transpose(mosaic, (2, 0, 1))  # HWC -> CHW
-        xres = (self.flight_zone.bottom_right_long - self.flight_zone.top_left_long) / (
-            mosaic.shape[2]
-        )
-        yres = (self.flight_zone.top_left_lat - self.flight_zone.bottom_right_lat) / (
-            mosaic.shape[1]
-        )
+        if mosaic.ndim == 2:
+            mosaic_chw = mosaic[np.newaxis, :, :]
+        else:
+            mosaic_chw = np.transpose(mosaic, (2, 0, 1))  # HWC -> CHW
 
-        transform = Affine.translation(
-            self.flight_zone.top_left_long, self.flight_zone.bottom_right_lat
-        ) * Affine.scale(xres, yres)
+        count, height, width = mosaic_chw.shape
+
+        if zoom_level is not None:
+            tl_tile = self.flight_zone.top_left_tile(zoom_level)
+            br_tile = self.flight_zone.bottom_right_tile(zoom_level)
+            tl_lat, tl_long = tl_tile.lat, tl_tile.long
+            br_corner = br_tile.bottom_right_corner
+            br_lat, br_long = br_corner.lat, br_corner.long
+        else:
+            tl_lat = self.flight_zone.top_left_lat
+            tl_long = self.flight_zone.top_left_long
+            br_lat = self.flight_zone.bottom_right_lat
+            br_long = self.flight_zone.bottom_right_long
+
+        xres = (br_long - tl_long) / width
+        yres = (tl_lat - br_lat) / height
+
+        # North-up raster: anchor at top-left (tl_long, tl_lat) with negative y scale
+        transform = Affine.translation(tl_long, tl_lat) * Affine.scale(xres, -yres)
 
         with rasterio.open(
             output_path,
             "w",
             driver="GTiff",
-            width=mosaic.shape[2],
-            height=mosaic.shape[1],
-            count=3,
-            dtype=mosaic.dtype,
-            crs="+proj=latlong",
+            width=width,
+            height=height,
+            count=count,
+            dtype=mosaic_chw.dtype,
+            crs="EPSG:4326",
             transform=transform,
         ) as dst:
-            dst.write(mosaic, indexes=[1, 2, 3])
+            dst.write(mosaic_chw, indexes=list(range(1, count + 1)))

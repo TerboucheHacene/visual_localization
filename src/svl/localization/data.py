@@ -73,11 +73,10 @@ class GeoDataProcessor:
             db_path=database_path,
             logger=logging.getLogger(f"{__name__}.TileSatelliteMapReader"),
             zoom_level=zoom_level,
-            resize_size=None,
             flight_zone=flight_zone,
         )
         self.tile_reader.initialize_db()
-        self.tile_reader.load_images()
+        self.tile_reader.setup_db()
 
     def extract_and_save_cells(
         self, cell_size: int, cell_stride: int, output_folder: Path
@@ -194,25 +193,37 @@ class GeoDataProcessor:
         cell_images = []
         all_metadata = []
 
+        sample_img = self.tile_reader[0].image
+        tile_size = self.get_tile_size()
+
         for cell in cells:
-            super_image = np.zeros(
-                (
-                    grid_size * self.get_tile_size(),
-                    grid_size * self.get_tile_size(),
-                ),
-                dtype=np.uint8,
-            )
+            cell_w_tiles = cell["end_x"] - cell["start_x"]
+            cell_h_tiles = cell["end_y"] - cell["start_y"]
+            if sample_img.ndim == 3:
+                super_image = np.zeros(
+                    (
+                        cell_h_tiles * tile_size,
+                        cell_w_tiles * tile_size,
+                        sample_img.shape[2],
+                    ),
+                    dtype=np.uint8,
+                )
+            else:
+                super_image = np.zeros(
+                    (cell_h_tiles * tile_size, cell_w_tiles * tile_size),
+                    dtype=np.uint8,
+                )
 
             for i in range(cell["start_x"], cell["end_x"]):
                 for j in range(cell["start_y"], cell["end_y"]):
                     local_indices = (i, j)
                     image_tile: TileImage = self.tile_reader[local_indices]
 
-                    tile_size = image_tile.tile.tile_size
-                    x_offset = (i - cell["start_x"]) * tile_size
-                    y_offset = (j - cell["start_y"]) * tile_size
+                    t_size = image_tile.tile.tile_size
+                    x_offset = (i - cell["start_x"]) * t_size
+                    y_offset = (j - cell["start_y"]) * t_size
                     super_image[
-                        y_offset : y_offset + tile_size, x_offset : x_offset + tile_size
+                        y_offset : y_offset + t_size, x_offset : x_offset + t_size
                     ] = image_tile.image
 
             cell_images.append(super_image)
@@ -222,13 +233,14 @@ class GeoDataProcessor:
             bottom_right_tile = self.tile_reader[
                 (cell["end_x"] - 1, cell["end_y"] - 1)
             ].tile
+            bottom_right_corner = bottom_right_tile.bottom_right_corner
 
             metadata = {
                 "Filename": f"grid_{cell['start_x']}_{cell['end_x']}_{cell['start_y']}_{cell['end_y']}_{self.zoom_level}.png",  # noqa: E501
                 "Top_left_lat": top_left_tile.lat,
                 "Top_left_lon": top_left_tile.long,
-                "Bottom_right_lat": bottom_right_tile.lat,
-                "Bottom_right_long": bottom_right_tile.long,
+                "Bottom_right_lat": bottom_right_corner.lat,
+                "Bottom_right_long": bottom_right_corner.long,
             }
             all_metadata.append(metadata)
 

@@ -58,8 +58,8 @@ if __name__ == "__main__":
     # Initialize the query processor
     camera_model = CameraModel(
         focal_length=4.5 / 1000,  # 4.5mm
-        resolution_height=4056,
-        resolution_width=3040,
+        resolution_width=4056,
+        resolution_height=3040,
         hfov_deg=82.9,
     )
     query_processor = QueryProcessor(

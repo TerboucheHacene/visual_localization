@@ -32,6 +32,11 @@ class PipelineConfig:
     homography_threshold: float = 5.0
     homography_confidence: float = 0.995
     homography_max_iter: int = 2000
+    min_inliers: int = 8
+    check_homography_geometry: bool = True
+    min_area_ratio: float = 0.02
+    max_area_ratio: float = 2.0
+    max_edge_ratio: float = 5.0
 
 
 class BaseMapReader(ABC):
@@ -313,7 +318,7 @@ class BasePipeline:
                 maxIters=self.config.homography_max_iter,
                 confidence=self.config.homography_confidence,
             )
-            num_inliers = np.sum(mask)
+            num_inliers = int(np.sum(mask)) if mask is not None else 0
             h, w = image_shape
 
             if transformation_matrix is not None:
@@ -330,6 +335,48 @@ class BasePipeline:
             )
 
         return success, num_inliers, transformed_corners if success else None
+
+    def is_valid_homography_polygon(
+        self,
+        transformed_corners: np.ndarray,
+        satellite_image_shape: Tuple[int, int],
+    ) -> bool:
+        """Validate the geometric plausibility of transformed query corners.
+
+        Checks:
+        1. All transformed corner coordinates are finite.
+        2. The quadrilateral is convex (rejects self-intersecting warps).
+        3. Its area ratio relative to the satellite image lies in
+           ``[min_area_ratio, max_area_ratio]``.
+        4. Its max/min edge length ratio does not exceed ``max_edge_ratio``.
+        """
+        if transformed_corners is None or not np.all(np.isfinite(transformed_corners)):
+            return False
+
+        pts = transformed_corners.reshape(4, 2).astype(np.float32)
+
+        if not cv2.isContourConvex(pts):
+            return False
+
+        sat_area = float(satellite_image_shape[0] * satellite_image_shape[1])
+        if sat_area <= 0:
+            return False
+
+        poly_area = float(cv2.contourArea(pts))
+        area_ratio = poly_area / sat_area
+        if (
+            area_ratio < self.config.min_area_ratio
+            or area_ratio > self.config.max_area_ratio
+        ):
+            return False
+
+        edges = np.linalg.norm(np.roll(pts, -1, axis=0) - pts, axis=1)
+        min_edge = float(np.min(edges))
+        max_edge = float(np.max(edges))
+        if min_edge < 1e-6 or (max_edge / min_edge) > self.config.max_edge_ratio:
+            return False
+
+        return True
 
     def compute_geo_pose(
         self, satellite_image: GeoSatelliteImage, matching_center: Tuple[int, int]
@@ -429,7 +476,7 @@ class BasePipeline:
                 if num_matches > 0
                 else 0
             ),
-            "ratio_matches": num_matches / len(preds),
+            "ratio_matches": num_matches / len(preds) if preds else 0.0,
         }
 
     def draw_transform_polygon_on_image(
@@ -465,26 +512,37 @@ class BasePipeline:
         return image_with_polygon
 
     def compute_center(self, transformed_corners: np.ndarray) -> Tuple[int, int]:
-        """Compute the center of the affine transform.
+        """Compute the projected optical center of the homography transform.
 
-        The center is computed as the centroid of the transformed polygon corners. It
-        is computed as the average of the x and y coordinates of the transformed corners.
+        In projective geometry, the intersection of the two diagonals of the
+        transformed rectangle (``corners[0]--corners[2]`` and
+        ``corners[1]--corners[3]``) is projectively invariant and equals
+        ``H((w - 1) / 2, (h - 1) / 2)`` exactly, avoiding perspective bias
+        introduced by taking the area centroid of the 4 corners.
 
         Parameters
         ----------
         transformed_corners : np.ndarray
-            A 4x1x2 array representing the transformed polygon corners.
+            A 4x1x2 array representing the transformed polygon corners in cyclic order.
 
         Returns
         -------
         Tuple[int, int]
-            The center coordinates (cx, cy) of the affine transform.
+            The center coordinates (cx, cy) of the transform.
         """
-
-        moments = cv2.moments(transformed_corners)
-        cx = int(moments["m10"] / moments["m00"])
-        cy = int(moments["m01"] / moments["m00"])
-        return cx, cy
+        pts = transformed_corners.reshape(4, 2).astype(np.float64)
+        p0, p1, p2, p3 = pts[0], pts[1], pts[2], pts[3]
+        d1 = p2 - p0
+        d2 = p3 - p1
+        denom = d1[0] * d2[1] - d1[1] * d2[0]
+        if abs(denom) < 1e-6:
+            raise ValueError(
+                "Degenerate transformed polygon with zero area (parallel diagonals)"
+            )
+        diff = p1 - p0
+        t = (diff[0] * d2[1] - diff[1] * d2[0]) / denom
+        center = p0 + t * d1
+        return int(round(center[0])), int(round(center[1]))
 
     def normalize_center(
         self, center: Tuple[int, int], image_shape: Tuple[int, int]

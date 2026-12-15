@@ -78,10 +78,18 @@ class QueryProcessor:
         size: Tuple[int, int] = None,
         camera_model: CameraModel = None,
         satellite_resolution: float = None,
+        yaw_source: str = "gimbal",
+        yaw_offset_deg: float = 0.0,
     ) -> None:
+        if yaw_source not in ("gimbal", "flight"):
+            raise ValueError(
+                f"Invalid yaw_source '{yaw_source}'; expected 'gimbal' or 'flight'."
+            )
         self.size = size
         self.camera_model = camera_model
         self.satellite_resolution = satellite_resolution
+        self.yaw_source = yaw_source
+        self.yaw_offset_deg = yaw_offset_deg
         self.fcts = {
             "resize": self.resize_image,
             "warp": self.warp_image,
@@ -102,6 +110,7 @@ class QueryProcessor:
         DroneImage
             the processed query image
         """
+        query.valid_mask = None
         if self.processings is None:
             return query
         for processing in self.processings:
@@ -201,13 +210,21 @@ class QueryProcessor:
         """
         scale = self.compute_resize_scale(camera_model, altitude, satellite_resolution)
         resize_shape = (
-            int(camera_model.resolution_height * scale),
-            int(camera_model.resolution_width * scale),
+            int(round(camera_model.resolution_width * scale)),
+            int(round(camera_model.resolution_height * scale)),
         )
         return resize_shape
 
     def warp_image(self, query: DroneImage) -> DroneImage:
-        """Warp the query image so that it is aligned with the satellite image.
+        """Rotate the query image to north-up alignment with the satellite map.
+
+        Uses the camera gimbal heading (``yaw_source="gimbal"``, default) or drone
+        body heading (``yaw_source="flight"``) plus optional ``yaw_offset_deg``
+        (default ``0.0``). In DJI/NED convention, positive yaw is clockwise from
+        North, so north-up alignment rotates the image clockwise by ``yaw``
+        (``-yaw`` in OpenCV's counter-clockwise ``getRotationMatrix2D`` convention)
+        around the current image center while expanding the canvas so no pixels
+        are clipped and pixel GSD is preserved.
 
         Parameters
         ----------
@@ -219,87 +236,55 @@ class QueryProcessor:
         DroneImage
             the warped query image
         """
-        if query.camera_model is None and self.camera_model is None:
-            raise ValueError(
-                "Camera model is missing in the query and in the processor."
-            )
-        query_camera_model: CameraModel = query.camera_model
-        if query_camera_model is None:
-            query.camera_model = self.camera_model
-
-        K = get_intrinsics(query.camera_model)
-        R_gimbal = rotation_matrix_from_angles(
-            # roll=query.camera_orientation.roll,
-            # pitch=query.camera_orientation.pitch,
-            roll=0,
-            pitch=0,
-            yaw=query.camera_orientation.yaw,
-        )
-        R_drone = rotation_matrix_from_angles(
-            # roll=query.drone_orientation.roll,
-            # pitch=query.drone_orientation.pitch,
-            roll=0,
-            pitch=0,
-            yaw=query.drone_orientation.yaw + 15,
-        )
-        R_target = rotation_matrix_from_angles(0, 0, 0)
-
-        # Compute the scale factor
-        if self.satellite_resolution is not None:
-            scale = self.compute_resize_scale(
-                query.camera_model, query.geo_point.altitude, self.satellite_resolution
-            )
+        if self.yaw_source == "gimbal":
+            if query.camera_orientation is None:
+                raise ValueError("camera_orientation is missing on query DroneImage.")
+            yaw_deg = float(query.camera_orientation.yaw) + self.yaw_offset_deg
         else:
-            scale = 1.0
-        K_scale = get_intrinsics(query.camera_model, scale)
+            if query.drone_orientation is None:
+                raise ValueError("drone_orientation is missing on query DroneImage.")
+            yaw_deg = float(query.drone_orientation.yaw) + self.yaw_offset_deg
 
-        transformation_matrix = (
-            K
-            @ np.linalg.inv(R_gimbal)
-            @ np.linalg.inv(R_target)
-            @ R_drone
-            @ R_gimbal
-            @ np.linalg.inv(K_scale)
-        )
+        # Preserve current pixel scale when "resize" is in processings; otherwise
+        # apply GSD-matched scaling if camera_model and satellite_resolution are set.
+        scale = 1.0
+        has_resize = self.processings is not None and "resize" in self.processings
+        camera_model = query.camera_model or self.camera_model
+        if (
+            not has_resize
+            and camera_model is not None
+            and self.satellite_resolution is not None
+            and query.geo_point is not None
+        ):
+            scale = self.compute_resize_scale(
+                camera_model, query.geo_point.altitude, self.satellite_resolution
+            )
+
         height, width = query.image.shape[:2]
+        cx, cy = width / 2.0, height / 2.0
+        rot_mat = cv2.getRotationMatrix2D((cx, cy), -yaw_deg, scale)
+        cos_a = abs(rot_mat[0, 0])
+        sin_a = abs(rot_mat[0, 1])
+        new_width = int(np.round(height * sin_a + width * cos_a))
+        new_height = int(np.round(height * cos_a + width * sin_a))
+        rot_mat[0, 2] += new_width / 2.0 - cx
+        rot_mat[1, 2] += new_height / 2.0 - cy
 
-        # define homogeneous coordinates of the image corners
-        corners = np.array(
-            [
-                [0, 0, 1],
-                [width - 1, 0, 1],
-                [width - 1, height - 1, 1],
-                [0, height - 1, 1],
-            ]
-        ).T
-
-        # apply the transformation to the corners
-        warped_corners = transformation_matrix @ corners
-
-        # normalize the coordinates by the third component
-        warped_corners /= warped_corners[2]
-
-        # remove the third component
-        warped_corners = warped_corners[:2].T
-
-        # move corners to the origin
-        warped_corners -= warped_corners.min(axis=0)
-
-        # remove the third component from corners
-        corners = corners[:2].T
-
-        # cast to float32
-        corners = corners.astype(np.float32)
-        warped_corners = warped_corners.astype(np.float32)
-
-        # compute the transformation matrix
-        dst = cv2.getPerspectiveTransform(corners, warped_corners)
-
-        # compute new image size
-        new_size = warped_corners.max(axis=0).astype(np.int32)
-
-        # warp the image
-        warped_image = cv2.warpPerspective(query.image, dst, tuple(new_size))
-
+        warped_image = cv2.warpAffine(
+            query.image,
+            rot_mat,
+            (new_width, new_height),
+            flags=cv2.INTER_LINEAR,
+            borderValue=0,
+        )
+        valid_mask = cv2.warpAffine(
+            np.full((height, width), 255, dtype=np.uint8),
+            rot_mat,
+            (new_width, new_height),
+            flags=cv2.INTER_NEAREST,
+            borderValue=0,
+        )
+        valid_mask = cv2.erode(valid_mask, np.ones((15, 15), dtype=np.uint8))
         query.image = warped_image
+        query.valid_mask = valid_mask
         return query

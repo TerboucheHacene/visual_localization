@@ -432,6 +432,7 @@ class DroneImage:
     camera_model: CameraModel = None
     image: np.ndarray = None
     key_points: ImageKeyPoints = None
+    valid_mask: np.ndarray = None
     name: str = field(init=False)
 
     def __post_init__(self):

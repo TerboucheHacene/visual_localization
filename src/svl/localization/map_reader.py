@@ -307,16 +307,17 @@ class TileSatelliteMapReader(BaseMapReader):
                 img_idx += 1
         self._num_images = img_idx
         self.logger.info(
-            f"Image database built successfully with {self.num_images} images"
+            f"Image database built successfully with {self._num_images} images"
         )
 
         top_left_tile = self.get_top_left_tile()
         bottom_right_tile = self.get_bottom_right_tile()
+        bottom_right_corner = bottom_right_tile.bottom_right_corner
         self.flight_zone = FlightZone(
             top_left_lat=top_left_tile.lat,
             top_left_long=top_left_tile.long,
-            bottom_right_lat=bottom_right_tile.lat,
-            bottom_right_long=bottom_right_tile.long,
+            bottom_right_lat=bottom_right_corner.lat,
+            bottom_right_long=bottom_right_corner.long,
         )
 
         # set local indices
@@ -400,21 +401,28 @@ class MosaicSatelliteMapReader(TileSatelliteMapReader):
         if not self._is_loaded:
             raise ValueError("Images are not loaded, call load_images() first")
 
-        width_in_pixels, height_in_pixels = self.flight_zone.size_in_pixels(
-            zoom_level=self.zoom_level
-        )
+        top_left_tile = self.get_top_left_tile()
+        bottom_right_tile = self.get_bottom_right_tile()
+        sample_img = self._image_db[0].image
+        tile_h, tile_w = sample_img.shape[:2]
+        width_in_pixels = (bottom_right_tile.x - top_left_tile.x + 1) * tile_w
+        height_in_pixels = (bottom_right_tile.y - top_left_tile.y + 1) * tile_h
 
-        mosaic_image = np.zeros((height_in_pixels, width_in_pixels), dtype=np.uint8)
+        if sample_img.ndim == 3:
+            mosaic_image = np.zeros(
+                (height_in_pixels, width_in_pixels, sample_img.shape[2]), dtype=np.uint8
+            )
+        else:
+            mosaic_image = np.zeros((height_in_pixels, width_in_pixels), dtype=np.uint8)
 
         for image_tile in self._image_db:
             local_indices = image_tile.index
-            tile_size = image_tile.tile.tile_size
             image = image_tile.image
-            x_offset = local_indices[0] * tile_size
-            y_offset = local_indices[1] * tile_size
+            x_offset = local_indices[0] * tile_w
+            y_offset = local_indices[1] * tile_h
 
             mosaic_image[
-                y_offset : y_offset + tile_size, x_offset : x_offset + tile_size
+                y_offset : y_offset + tile_h, x_offset : x_offset + tile_w
             ] = image
 
         return mosaic_image
@@ -436,7 +444,7 @@ class MosaicSatelliteMapReader(TileSatelliteMapReader):
         """
         mosaic_image = self._generate_mosaic_image()
         key_points: ImageKeyPoints = self.extract_features(mosaic_image, algorithm)
-        key_points.image_size = (mosaic_image.shape[1], mosaic_image.shape[0])
+        key_points.image_size = [mosaic_image.shape[0], mosaic_image.shape[1]]
 
         mosaic = Mosaic(
             image=mosaic_image,

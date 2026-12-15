@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 
 import cv2
 import numpy as np
@@ -10,6 +10,8 @@ from rasterio.transform import Affine
 from tqdm import tqdm
 
 from svl.tms.data_structures import FlightZone, Tile
+
+PathLike = Union[str, Path]
 
 
 class TileDownloader:
@@ -25,9 +27,9 @@ class TileDownloader:
         - {api_key}: API key for accessing the server
     channels : int
         number of channels in the image (3 for RGB, 1 for grayscale)
-    api_key : str
+    api_key : str, optional
         API key for accessing the server
-    headers : Dict
+    headers : Dict[str, str], optional
         headers to include in the request, default is None
     img_format : str
         image format (png, jpg, etc.), default is "png"
@@ -37,24 +39,24 @@ class TileDownloader:
         self,
         url: str,
         channels: int = 3,
-        api_key: str = None,
-        headers: Dict = None,
+        api_key: Optional[str] = None,
+        headers: Optional[Dict[str, str]] = None,
         img_format: str = "png",
-    ):
+    ) -> None:
         self.url = url
         self.api_key = api_key
-        self.headers = headers if headers else {}
+        self.headers: Dict[str, str] = headers if headers else {}
         self.channels = channels
         self.img_format = img_format
 
-    def download_tile(self, tile: Tile, output_path: str) -> None:
+    def download_tile(self, tile: Tile, output_path: PathLike) -> None:
         """Download the tile from the server and save it to the output path.
 
         Parameters
         ----------
         tile : Tile
             tile object to be downloaded
-        output_path : str
+        output_path : Union[str, Path]
             path to save the downloaded tile
 
         Raises
@@ -88,44 +90,28 @@ class TileDownloader:
         Raises
         ------
         ValueError
-            if the request fails
+            if the request fails or the image cannot be decoded
         """
         url = self.format_url(tile)
         response = requests.get(url, stream=True, headers=self.headers)
         if response.status_code == 200:
-            image = np.asarray(bytearray(response.content), dtype="uint8")
-            image = cv2.imdecode(
-                image, cv2.IMREAD_COLOR if self.channels == 3 else cv2.IMREAD_GRAYSCALE
+            raw = np.asarray(bytearray(response.content), dtype="uint8")
+            decoded = cv2.imdecode(
+                raw, cv2.IMREAD_COLOR if self.channels == 3 else cv2.IMREAD_GRAYSCALE
             )
-            return image
-        else:
-            raise ValueError(f"Failed to download tile: {response.status_code}")
+            if decoded is None:
+                raise ValueError(f"Failed to decode tile image from {url}")
+            return decoded
+        raise ValueError(f"Failed to download tile: {response.status_code}")
 
-    def _format_file_path(self, tile: Tile, output_path: str) -> str:
-        """Format the file path for saving the tile.
-
-        Parameters
-        ----------
-        tile : Tile
-            Tile to download
-        output_path : str
-            Path to save the downloaded tile
-
-        Returns
-        -------
-        str
-            File path
-        """
-        return os.path.join(output_path, f"{tile.file_name}.{self.img_format}")
-
-    def load_image(self, tile: Tile, output_path: str) -> np.ndarray:
+    def load_image(self, tile: Tile, output_path: PathLike) -> np.ndarray:
         """Load a tile image from the specified output path.
 
         Parameters
         ----------
         tile : Tile
             Tile to load
-        output_path : str
+        output_path : Union[str, Path]
             Path where the tile is saved
 
         Returns
@@ -133,14 +119,16 @@ class TileDownloader:
         np.ndarray
             An array representing the loaded image
         """
-        file_path = self._format_file_path(tile, output_path)
+        file_path = self.format_file_path(tile, output_path)
         image = cv2.imread(
             file_path, cv2.IMREAD_COLOR if self.channels == 3 else cv2.IMREAD_GRAYSCALE
         )
+        if image is None:
+            raise FileNotFoundError(f"Failed to read tile image at {file_path}")
         return image
 
     def download_tile_and_save_as_image(
-        self, tile: Tile, output_path: str
+        self, tile: Tile, output_path: PathLike
     ) -> np.ndarray:
         """Download a tile from the server and save it to the output path, returning the image.
 
@@ -148,7 +136,7 @@ class TileDownloader:
         ----------
         tile : Tile
             Tile object to be downloaded
-        output_path : str
+        output_path : Union[str, Path]
             Path to save the downloaded tile
 
         Returns
@@ -181,23 +169,25 @@ class TileDownloader:
             x=tile.x, y=tile.y, z=tile.zoom_level, api_key=self.api_key
         )
 
-    def format_file_path(self, tile: Tile, output_path: str) -> str:
-        """
-        Format the file path for saving the tile.
+    def format_file_path(self, tile: Tile, output_path: PathLike) -> str:
+        """Format the file path for saving the tile.
 
         Parameters
         ----------
         tile : Tile
             tile to download
+        output_path : Union[str, Path]
+            directory to save the tile in
 
         Returns
         -------
         str
             file path
         """
-        return os.path.join(output_path, f"{tile.file_name}.{self.img_format}")
+        return os.path.join(str(output_path), f"{tile.file_name}.{self.img_format}")
 
-    def download_tiles(self, tiles: List[Tile], output_path: str) -> None:
+    def download_tiles(self, tiles: List[Tile], output_path: PathLike) -> None:
+        Path(output_path).mkdir(parents=True, exist_ok=True)
         for tile in tqdm(tiles, desc="Downloading", total=len(tiles)):
             self.download_tile(tile, output_path)
 
@@ -213,27 +203,28 @@ class FlightZoneDownloader:
         flight zone to download
     """
 
-    AVAILABE_FORMATS = ["tiff", "tif", "png", "jpg", "jpeg"]
+    AVAILABLE_FORMATS = ["tiff", "tif", "png", "jpg", "jpeg"]
+    AVAILABE_FORMATS = AVAILABLE_FORMATS  # backwards-compat alias
 
-    def __init__(self, tile_downloader: TileDownloader, flight_zone: FlightZone):
+    def __init__(self, tile_downloader: TileDownloader, flight_zone: FlightZone) -> None:
         self.tile_downloader = tile_downloader
         self.flight_zone = flight_zone
 
-    def download_flight_zone(self, zoom_level: int, output_path: str) -> None:
+    def download_flight_zone(self, zoom_level: int, output_path: PathLike) -> None:
         """Download the tiles for the flight zone.
 
         Parameters
         ----------
         zoom_level : int
             zoom level of the tiles
-        output_path : str
+        output_path : Union[str, Path]
             path to save the downloaded tiles
         """
         tiles = self.flight_zone.tiles(zoom_level)
         self.tile_downloader.download_tiles(tiles, output_path)
 
     def download_tiles_and_save_as_mosaic(
-        self, zoom_level: int, output_path: str, mosaic_format: str = "png"
+        self, zoom_level: int, output_path: PathLike, mosaic_format: str = "png"
     ) -> None:
         """Download the tiles for the flight zone and save them as a mosaic.
 
@@ -251,13 +242,13 @@ class FlightZoneDownloader:
         ----------
         zoom_level : int
             zoom level of the tiles
-        output_path : str
+        output_path : Union[str, Path]
             path to save the mosaic
         mosaic_format : str
             format of the mosaic (png, jpg, tiff, etc.), default is "png"
         """
-        output_path = Path(output_path) if isinstance(output_path, str) else output_path
-        tiles_path: Path = output_path / "tiles"
+        out_dir = Path(output_path)
+        tiles_path: Path = out_dir / "tiles"
         tiles_path.mkdir(parents=True, exist_ok=True)
 
         tiles, indices = self.flight_zone.tiles_with_indices(zoom_level)
@@ -266,6 +257,7 @@ class FlightZoneDownloader:
         width_in_pixels, height_in_pixels = self.flight_zone.size_in_pixels(
             zoom_level, tile_size
         )
+        mosaic: np.ndarray
         if self.tile_downloader.channels == 3:
             mosaic = np.zeros((height_in_pixels, width_in_pixels, 3), dtype=np.uint8)
         else:
@@ -283,7 +275,7 @@ class FlightZoneDownloader:
             ] = image
 
         self.save_mosaic(
-            mosaic, str(output_path / f"mosaic.{mosaic_format}"), zoom_level=zoom_level
+            mosaic, str(out_dir / f"mosaic.{mosaic_format}"), zoom_level=zoom_level
         )
 
     def download_flight_zone_as_mosaic(self, zoom_level: int) -> np.ndarray:
@@ -298,13 +290,13 @@ class FlightZoneDownloader:
         np.ndarray
             mosaic image as a numpy array of the flight zone
         """
-
         tiles, indices = self.flight_zone.tiles_with_indices(zoom_level)
         tile_size = tiles[0].tile_size
         # Calculate the size of the mosaic
         width_in_pixels, height_in_pixels = self.flight_zone.size_in_pixels(
             zoom_level, tile_size
         )
+        mosaic: np.ndarray
         if self.tile_downloader.channels == 3:
             mosaic = np.zeros((height_in_pixels, width_in_pixels, 3), dtype=np.uint8)
         else:
@@ -354,7 +346,10 @@ class FlightZoneDownloader:
         return width, height
 
     def save_mosaic(
-        self, mosaic: np.ndarray, output_path: str, zoom_level: int = None
+        self,
+        mosaic: np.ndarray,
+        output_path: PathLike,
+        zoom_level: Optional[int] = None,
     ) -> None:
         """Save the mosaic to a file.
 
@@ -362,38 +357,42 @@ class FlightZoneDownloader:
         ----------
         mosaic : np.ndarray
             mosaic np array to save
-        output_path : str
+        output_path : Union[str, Path]
             output path where the mosaic will be saved including the format
         zoom_level : int, optional
             zoom level used to align GeoTIFF bounds to the actual tile grid
         """
-
-        format = output_path.split(".")[-1]
-        if format not in self.AVAILABE_FORMATS:
+        out_str = str(output_path)
+        file_format = out_str.split(".")[-1].lower()
+        if file_format not in self.AVAILABLE_FORMATS:
             raise ValueError(
-                f"Invalid format: {format}, must be one of {self.AVAILABE_FORMATS}"
+                f"Invalid format: {file_format}, must be one of {self.AVAILABLE_FORMATS}"
             )
-        if format == "tiff" or format == "tif":
-            self.save_mosaic_as_geo_tiff(mosaic, output_path, zoom_level=zoom_level)
+        if file_format in ("tiff", "tif"):
+            self.save_mosaic_as_geo_tiff(mosaic, out_str, zoom_level=zoom_level)
         else:
-            self.save_mosaic_as_image(mosaic, output_path)
+            self.save_mosaic_as_image(mosaic, out_str)
 
-    def save_mosaic_as_image(self, mosaic: np.ndarray, output_path: str) -> None:
+    def save_mosaic_as_image(self, mosaic: np.ndarray, output_path: PathLike) -> None:
         """Save the mosaic as an image.
 
         Parameters
         ----------
         mosaic : np.ndarray
             mosaic
-        output_path : str
+        output_path : Union[str, Path]
             output path
         """
-        if Path(output_path).parent.exists() is False:
+        out_path = Path(output_path)
+        if not out_path.parent.exists():
             raise ValueError(f"Output path {output_path} does not exist")
-        cv2.imwrite(output_path, mosaic)
+        cv2.imwrite(str(out_path), mosaic)
 
     def save_mosaic_as_geo_tiff(
-        self, mosaic: np.ndarray, output_path: str, zoom_level: int = None
+        self,
+        mosaic: np.ndarray,
+        output_path: PathLike,
+        zoom_level: Optional[int] = None,
     ) -> None:
         """Save the mosaic as a north-up GeoTIFF file.
 
@@ -401,13 +400,14 @@ class FlightZoneDownloader:
         ----------
         mosaic : np.ndarray
             mosaic image, shape (H, W, C) or (H, W)
-        output_path : str
+        output_path : Union[str, Path]
             output path
         zoom_level : int, optional
             if provided, aligns georeferencing bounds to the actual downloaded
             tile grid extent rather than the unaligned flight_zone corners
         """
-        if Path(output_path).parent.exists() is False:
+        out_path = Path(output_path)
+        if not out_path.parent.exists():
             raise ValueError(f"Output path {output_path} does not exist")
 
         if mosaic.ndim == 2:
@@ -433,10 +433,10 @@ class FlightZoneDownloader:
         yres = (tl_lat - br_lat) / height
 
         # North-up raster: anchor at top-left (tl_long, tl_lat) with negative y scale
-        transform = Affine.translation(tl_long, tl_lat) * Affine.scale(xres, -yres)
+        transform = Affine.translation(tl_long, tl_lat) @ Affine.scale(xres, -yres)
 
         with rasterio.open(
-            output_path,
+            str(out_path),
             "w",
             driver="GTiff",
             width=width,

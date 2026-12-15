@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from abc import ABC
 from dataclasses import dataclass, field
-from typing import Dict, List
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 import numpy as np
 import torch
@@ -51,14 +51,14 @@ class ImageKeyPoints:
         descriptors tensor of shape (N, D)
     scores : np.ndarray | torch.Tensor, optional
         scores tensor of shape (N,), by default None
-    image_size : tuple[int, int], optional
-        image size, by default None
+    image_size : Sequence[int], optional
+        image size ``(height, width)``, by default None
     """
 
     keypoints: np.ndarray | torch.Tensor
     descriptors: np.ndarray | torch.Tensor
     scores: np.ndarray | torch.Tensor | None = None
-    image_size: tuple[int, int] | None = None
+    image_size: Sequence[int] | None = None
 
     def __post_init__(self) -> None:
         if self.scores is not None:
@@ -80,24 +80,31 @@ class ImageKeyPoints:
         return ["keypoints", "descriptors", "scores", "image_size"]
 
     @property
-    def device(self) -> str:
-        return self.keypoints.device if self.is_torch else "cpu"
+    def device(self) -> Union[str, torch.device]:
+        if isinstance(self.keypoints, torch.Tensor):
+            return self.keypoints.device
+        return "cpu"
 
     @property
     def is_torch(self) -> bool:
         return isinstance(self.keypoints, torch.Tensor)
 
-    def to(self, device: str) -> ImageKeyPoints:
-        return (
-            ImageKeyPoints(
+    def to(self, device: Union[str, torch.device]) -> ImageKeyPoints:
+        if isinstance(self.keypoints, torch.Tensor) and isinstance(
+            self.descriptors, torch.Tensor
+        ):
+            scores = (
+                self.scores.to(device)
+                if isinstance(self.scores, torch.Tensor)
+                else self.scores
+            )
+            return ImageKeyPoints(
                 keypoints=self.keypoints.to(device),
                 descriptors=self.descriptors.to(device),
-                scores=self.scores.to(device) if self.scores is not None else None,
+                scores=scores,
                 image_size=self.image_size,
             )
-            if self.is_torch
-            else self
-        )
+        return self
 
     def squeeze(self) -> ImageKeyPoints:
         return ImageKeyPoints(
@@ -117,18 +124,23 @@ class ImageKeyPoints:
 
     def numpy(self) -> ImageKeyPoints:
         self._is_torch = False
-        return (
-            ImageKeyPoints(
+        if isinstance(self.keypoints, torch.Tensor) and isinstance(
+            self.descriptors, torch.Tensor
+        ):
+            scores = (
+                self.scores.numpy()
+                if isinstance(self.scores, torch.Tensor)
+                else self.scores
+            )
+            return ImageKeyPoints(
                 keypoints=self.keypoints.numpy(),
                 descriptors=self.descriptors.numpy(),
-                scores=self.scores.numpy() if self.scores is not None else None,
+                scores=scores,
                 image_size=self.image_size,
             )
-            if self.is_torch
-            else self
-        )
+        return self
 
-    def to_dict(self, suffix_idx: int = None) -> Dict[str, np.ndarray | torch.Tensor]:
+    def to_dict(self, suffix_idx: Optional[int] = None) -> Dict[str, Any]:
         if suffix_idx is not None:
             return {
                 f"keypoints{suffix_idx}": self.keypoints,
@@ -136,35 +148,37 @@ class ImageKeyPoints:
                 f"scores{suffix_idx}": self.scores,
                 "image_size": self.image_size,
             }
-        else:
-            return {
-                "keypoints": self.keypoints,
-                "descriptors": self.descriptors,
-                "scores": self.scores,
-                "image_size": self.image_size,
-            }
+        return {
+            "keypoints": self.keypoints,
+            "descriptors": self.descriptors,
+            "scores": self.scores,
+            "image_size": self.image_size,
+        }
 
     def torch(self) -> ImageKeyPoints:
         self._is_torch = True
-        return (
-            ImageKeyPoints(
+        if not self.is_torch:
+            return ImageKeyPoints(
                 keypoints=torch.tensor(self.keypoints),
                 descriptors=torch.tensor(self.descriptors),
                 scores=torch.tensor(self.scores) if self.scores is not None else None,
                 image_size=self.image_size,
             )
-            if not self.is_torch
-            else self
-        )
+        return self
 
     def detach(self) -> ImageKeyPoints:
-        return (
-            ImageKeyPoints(
+        if isinstance(self.keypoints, torch.Tensor) and isinstance(
+            self.descriptors, torch.Tensor
+        ):
+            scores = (
+                self.scores.detach()
+                if isinstance(self.scores, torch.Tensor)
+                else self.scores
+            )
+            return ImageKeyPoints(
                 keypoints=self.keypoints.detach(),
                 descriptors=self.descriptors.detach(),
-                scores=self.scores.detach() if self.scores is not None else None,
+                scores=scores,
                 image_size=self.image_size,
             )
-            if self.is_torch
-            else self
-        )
+        return self

@@ -1,5 +1,5 @@
 import dataclasses
-from typing import Tuple
+from typing import Any, Dict, Tuple
 
 import numpy as np
 import torch
@@ -44,31 +44,34 @@ class SuperGlueMatcher(KeyPointMatcher):
         Tuple[np.ndarray, np.ndarray]
             matches and confidence
         """
-        inputs = {}
+        if keypoints_1.image_size is None or keypoints_2.image_size is None:
+            raise ValueError("image_size must be set on both ImageKeyPoints objects.")
+
+        inputs: Dict[str, Any] = {}
         # SuperGlue matching needs images only to get the image size
         # Workaround: create dummy images with the image_size specified in the keypoints
         inputs["image0"] = torch.randn(1, 1, *keypoints_1.image_size)
         inputs["image1"] = torch.randn(1, 1, *keypoints_2.image_size)
 
         # Convert keypoints to tensor
-        keypoints_1 = (
+        kp1_dict = (
             keypoints_1.torch()
             .to(self.device)
             .add_batch_dimension()
             .to_dict(suffix_idx=0)
         )
-        keypoints_1["descriptors0"] = keypoints_1["descriptors0"].transpose(-2, -1)
+        kp1_dict["descriptors0"] = kp1_dict["descriptors0"].transpose(-2, -1)
 
-        keypoints_2 = (
+        kp2_dict = (
             keypoints_2.torch()
             .to(self.device)
             .add_batch_dimension()
             .to_dict(suffix_idx=1)
         )
-        keypoints_2["descriptors1"] = keypoints_2["descriptors1"].transpose(-2, -1)
+        kp2_dict["descriptors1"] = kp2_dict["descriptors1"].transpose(-2, -1)
 
-        inputs.update(**keypoints_1)
-        inputs.update(**keypoints_2)
+        inputs.update(**kp1_dict)
+        inputs.update(**kp2_dict)
 
         with torch.no_grad():
             preds = self.matcher(inputs)

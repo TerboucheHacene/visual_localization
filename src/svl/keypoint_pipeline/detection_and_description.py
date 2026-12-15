@@ -46,7 +46,6 @@ class SuperPointAlgorithm(CombinedKeyPointAlgorithm):
         ImageKeyPoints
             keypoints with their descriptors
         """
-
         tensor = frame2tensor(image, self.config.device)
         data = {
             "image": tensor,
@@ -56,8 +55,7 @@ class SuperPointAlgorithm(CombinedKeyPointAlgorithm):
         outputs = {k: v[0] for k, v in outputs.items()}
         outputs["descriptors"] = outputs["descriptors"].transpose(1, 0)
         outputs["image_size"] = [image.shape[0], image.shape[1]]
-        outputs = ImageKeyPoints(**outputs).to("cpu").numpy()
-        return outputs
+        return ImageKeyPoints(**outputs).to("cpu").numpy()
 
     def detect_keypoints(self, image: np.ndarray) -> np.ndarray:
         """
@@ -73,16 +71,8 @@ class SuperPointAlgorithm(CombinedKeyPointAlgorithm):
         np.ndarray
             keypoints
         """
-        tensor = frame2tensor(image, self.config.device)
-        data = {
-            "image": tensor,
-        }
-        with torch.no_grad():
-            outputs = self.detector(data)
-        outputs = {k: v[0] for k, v in outputs.items()}
-        outputs["descriptors"] = outputs["descriptors"].transpose(1, 0)
-        outputs["image_size"] = [image.shape[0], image.shape[1]]
-        outputs = ImageKeyPoints(**outputs).to("cpu").numpy()
+        outputs = self.detect_and_describe_keypoints(image)
+        assert isinstance(outputs.keypoints, np.ndarray)
         return outputs.keypoints
 
     def describe_keypoints(self, image: np.ndarray, keypoints: np.ndarray) -> np.ndarray:
@@ -90,7 +80,7 @@ class SuperPointAlgorithm(CombinedKeyPointAlgorithm):
 
 
 class GeneralKeypointAlgorithm(CombinedKeyPointAlgorithm):
-    """General keypoint algorithm that can be used to detect and describe keypoints.
+    """General keypoint algorithm composing a separate detector and descriptor.
 
     Parameters
     ----------
@@ -107,9 +97,18 @@ class GeneralKeypointAlgorithm(CombinedKeyPointAlgorithm):
         self.detector = detector
         self.descriptor = descriptor
 
+    def detect_keypoints(self, image: np.ndarray) -> np.ndarray:
+        """Detect keypoints in an image using the configured detector."""
+        return self.detector.detect_keypoints(image)
+
+    def describe_keypoints(self, image: np.ndarray, keypoints: np.ndarray) -> np.ndarray:
+        """Describe keypoints in an image using the configured descriptor."""
+        return self.descriptor.describe_keypoints(image, keypoints)
+
     def detect_and_describe_keypoints(self, image: np.ndarray) -> ImageKeyPoints:
         """
-        Detect and describe keypoints in an image using BRISK.
+        Detect and describe keypoints in an image using the configured detector and
+        descriptor.
 
         Parameters
         ----------
@@ -121,6 +120,10 @@ class GeneralKeypointAlgorithm(CombinedKeyPointAlgorithm):
         ImageKeyPoints
             keypoints with their descriptors
         """
-        keypoints = self.detector.detect_keypoints(image)
-        descriptors = self.descriptor.describe_keypoints(image, keypoints)
-        return ImageKeyPoints(keypoints=keypoints, descriptors=descriptors)
+        keypoints = self.detect_keypoints(image)
+        descriptors = self.describe_keypoints(image, keypoints)
+        return ImageKeyPoints(
+            keypoints=keypoints,
+            descriptors=descriptors,
+            image_size=[image.shape[0], image.shape[1]],
+        )

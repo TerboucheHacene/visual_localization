@@ -2,7 +2,18 @@ import logging
 from abc import ABC
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import (
+    Any,
+    Dict,
+    Generic,
+    List,
+    Optional,
+    Protocol,
+    Sequence,
+    Tuple,
+    TypeVar,
+    Union,
+)
 
 import cv2
 import numpy as np
@@ -13,8 +24,21 @@ from svl.keypoint_pipeline.base import CombinedKeyPointAlgorithm, KeyPointMatche
 from svl.keypoint_pipeline.typing import ImageKeyPoints
 from svl.localization.drone_streamer import DroneImageStreamer
 from svl.localization.preprocessing import QueryProcessor
-from svl.tms.data_structures import DroneImage, GeoSatelliteImage
+from svl.tms.data_structures import DroneImage
 from svl.tms.schemas import GpsCoordinate
+
+
+class MapItemProtocol(Protocol):
+    @property
+    def image_path(self) -> Union[str, Path]: ...
+
+    image: Optional[np.ndarray]
+    size: Optional[Tuple[int, int]]
+    key_points: Optional[ImageKeyPoints]
+    name: str
+
+
+MapItemT = TypeVar("MapItemT", bound=MapItemProtocol)
 
 
 @dataclass
@@ -24,6 +48,9 @@ class BaseMapReaderItem:
     size: Optional[Tuple[int, int]] = None
     key_points: Optional[ImageKeyPoints] = None
     name: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.name = self.image_path.stem
 
 
 @dataclass
@@ -39,58 +66,61 @@ class PipelineConfig:
     max_edge_ratio: float = 5.0
 
 
-class BaseMapReader(ABC):
-    """Base class for reading and processing map images
+class BaseMapReader(ABC, Generic[MapItemT]):
+    """Base class for reading and processing map images.
 
     Parameters
     ----------
+    db_path : Union[str, Path]
+        Path to the directory containing the images
     logger : logging.Logger
         Logger object
-    resize_size : Optional[Tuple[int, int]], optional
+    resize_size : Optional[Sequence[int]], optional
         Size to resize the images to, by default None
     cv2_read_mode : int, optional
         OpenCV read mode, by default cv2.IMREAD_COLOR
-
     """
 
     IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".JPG", ".JPEG", ".PNG"]
 
     def __init__(
         self,
-        db_path: Path,
+        db_path: Union[str, Path],
         logger: logging.Logger,
-        resize_size: Optional[Tuple[int, int]] = None,
+        resize_size: Optional[Sequence[int]] = None,
         cv2_read_mode: int = cv2.IMREAD_COLOR,
     ) -> None:
-        db_path = db_path if isinstance(db_path, Path) else Path(db_path)
-        if not db_path.exists():
-            raise FileNotFoundError(f"Database path not found at {db_path}")
-        if not db_path.is_dir():
-            raise NotADirectoryError(f"Database path is not a directory at {db_path}")
-        self.db_path = db_path
+        resolved_path = db_path if isinstance(db_path, Path) else Path(db_path)
+        if not resolved_path.exists():
+            raise FileNotFoundError(f"Database path not found at {resolved_path}")
+        if not resolved_path.is_dir():
+            raise NotADirectoryError(
+                f"Database path is not a directory at {resolved_path}"
+            )
+        self.db_path = resolved_path
         self.cv2_read_mode = cv2_read_mode
         self.resize_size = resize_size
         self.logger = logger
         self._initialize_db()
 
     def _initialize_db(self) -> None:
-        """Initialize the image database"""
-        self._image_db: List[BaseMapReaderItem] = []
+        """Initialize the image database."""
+        self._image_db: List[MapItemT] = []
         self._num_images: int = 0
         self._is_loaded: bool = False
         self._is_described: bool = False
 
     @property
     def image_names(self) -> List[str]:
-        """List of image names in the database"""
+        """List of image names in the database."""
         return [image.name for image in self._image_db]
 
     def __len__(self) -> int:
-        """Number of images in the database"""
+        """Number of images in the database."""
         return self._num_images
 
-    def __getitem__(self, key: Union[int, str]) -> BaseMapReaderItem:
-        """Get image item from the database
+    def __getitem__(self, key: Any) -> MapItemT:
+        """Get image item from the database.
 
         Parameters
         ----------
@@ -100,24 +130,22 @@ class BaseMapReader(ABC):
 
         Returns
         -------
-        BaseMapReaderItem
+        MapItemT
             Image item from the database
         """
         if isinstance(key, int):
             if key < 0 or key >= len(self._image_db):
                 raise IndexError("Index out of range")
             return self._image_db[key]
-        elif isinstance(key, str):
-            if key not in self.image_names:
-                raise KeyError(f"Image with name {key} not found in the database")
+        if isinstance(key, str):
             for img_item in self._image_db:
                 if img_item.name == key:
                     return img_item
-        else:
-            raise KeyError("Key must be either an integer or a string")
+            raise KeyError(f"Image with name {key} not found in the database")
+        raise KeyError("Key must be either an integer or a string")
 
     def read(self, image_path: Union[str, Path]) -> np.ndarray:
-        """Read image from file
+        """Read image from file.
 
         Parameters
         ----------
@@ -129,23 +157,24 @@ class BaseMapReader(ABC):
         np.ndarray
             Image array
         """
-        image_path = image_path if isinstance(image_path, Path) else Path(image_path)
-        if not image_path.exists():
-            raise FileNotFoundError(f"Image file not found at {image_path}")
+        resolved_path = image_path if isinstance(image_path, Path) else Path(image_path)
+        if not resolved_path.exists():
+            raise FileNotFoundError(f"Image file not found at {resolved_path}")
 
-        img = cv2.imread(str(image_path), self.cv2_read_mode)
-
+        img = cv2.imread(str(resolved_path), self.cv2_read_mode)
+        if img is None:
+            raise ValueError(f"Failed to read image at {resolved_path}")
         return img
 
     def load_images(self) -> None:
-        """Load images from the database"""
-
+        """Load images from the database."""
         if self._is_loaded:
             self.logger.info("Images already loaded")
             return
         for idx in tqdm(range(len(self)), desc="Loading images", total=len(self)):
-            self[idx].image = self.read(self[idx].image_path)
-            self[idx].size = self[idx].image.shape[:2]
+            loaded = self.read(self[idx].image_path)
+            self[idx].image = loaded
+            self[idx].size = (loaded.shape[0], loaded.shape[1])
         self._is_loaded = True
         self.logger.info("Images loaded successfully")
 
@@ -173,31 +202,32 @@ class BaseMapReader(ABC):
         return resized_image
 
     def resize_image(self, image_name: str) -> None:
-        """Resize image item in the database
+        """Resize image item in the database.
 
         Parameters
         ----------
         image_name : str
             Name of the image to resize
         """
-        if self[image_name].image is None:
-            self.logger.info(f"Image {image_name} not loaded. Loading image")
-            self[image_name].image = self.read(self[image_name].image_path)
-
         img_item = self[image_name]
-        img_item.image = self.resize(img_item.image)
-        img_item.size = img_item.image.shape[:2]
+        if img_item.image is None:
+            self.logger.info(f"Image {image_name} not loaded. Loading image")
+            img_item.image = self.read(img_item.image_path)
+
+        resized = self.resize(img_item.image)
+        img_item.image = resized
+        img_item.size = (resized.shape[0], resized.shape[1])
 
     def resize_db_images(self) -> None:
-        """Resize all images in the database"""
+        """Resize all images in the database."""
         self.logger.info("Resizing images in the database")
-        for imge_name in tqdm(self.image_names):
-            self.resize_image(imge_name)
+        for image_name in tqdm(self.image_names):
+            self.resize_image(image_name)
 
     def extract_features(
         self, image: np.ndarray, algorithm: CombinedKeyPointAlgorithm
     ) -> ImageKeyPoints:
-        """Extract features from an image using the given algorithm
+        """Extract features from an image using the given algorithm.
 
         Parameters
         ----------
@@ -211,7 +241,7 @@ class BaseMapReader(ABC):
     def extract_features_from_image(
         self, image_name: str, algorithm: CombinedKeyPointAlgorithm
     ) -> None:
-        """Extract features from an image in the database using the given algorithm
+        """Extract features from an image in the database using the given algorithm.
 
         Parameters
         ----------
@@ -220,18 +250,20 @@ class BaseMapReader(ABC):
         algorithm : CombinedKeyPointAlgorithm
             Key point detection and description algorithm
         """
-        kp: ImageKeyPoints = self.extract_features(self[image_name].image, algorithm)
+        img = self[image_name].image
+        if img is None:
+            raise ValueError(f"Image {image_name} is not loaded.")
+        kp: ImageKeyPoints = self.extract_features(img, algorithm)
         self[image_name].key_points = kp
 
     def describe_db_images(self, algorithm: CombinedKeyPointAlgorithm) -> None:
-        """Describe all images in the database using the given algorithm
+        """Describe all images in the database using the given algorithm.
 
         Parameters
         ----------
         algorithm : CombinedKeyPointAlgorithm
             Key point detection and description algorithm
         """
-
         if not self._is_loaded:
             raise ValueError("Images are not loaded, call load_images() first")
         self.logger.info(
@@ -244,12 +276,12 @@ class BaseMapReader(ABC):
 
 
 class BasePipeline:
-    """Base class for the localization pipeline
+    """Base class for the localization pipeline.
 
     Parameters
     ----------
     map_reader : BaseMapReader
-        Map reader object  to read and process map images
+        Map reader object to read and process map images
     drone_streamer : DroneImageStreamer
         Drone image streamer object to stream drone images
     detector : CombinedKeyPointAlgorithm
@@ -266,7 +298,7 @@ class BasePipeline:
 
     def __init__(
         self,
-        map_reader: BaseMapReader,
+        map_reader: BaseMapReader[Any],
         drone_streamer: DroneImageStreamer,
         detector: CombinedKeyPointAlgorithm,
         matcher: KeyPointMatcher,
@@ -284,7 +316,7 @@ class BasePipeline:
 
     def estimate_and_apply_geometric_transform(
         self, mkpts0: np.ndarray, mkpts1: np.ndarray, image_shape: Tuple[int, int]
-    ) -> Tuple[bool, float, np.ndarray]:
+    ) -> Tuple[bool, int, Optional[np.ndarray]]:
         """Estimate and apply a geometric transform between two sets of matched keypoints.
 
         Parameters
@@ -300,13 +332,13 @@ class BasePipeline:
         -------
         bool
             Whether the geometric transform was estimated and applied successfully.
-        np.ndarray [shape=(4, 1, 2)]
-            Transformed corners if the transform was applied successfully, None otherwise.
-        float
+        int
             Number of inliers.
+        Optional[np.ndarray]
+            Transformed corners of shape (4, 1, 2) if successful, None otherwise.
         """
         success = False
-        transformed_corners = None
+        transformed_corners: Optional[np.ndarray] = None
         num_inliers = 0
 
         try:
@@ -322,8 +354,9 @@ class BasePipeline:
             h, w = image_shape
 
             if transformation_matrix is not None:
-                pts = np.float32(
-                    [[0, 0], [0, h - 1], [w - 1, h - 1], [w - 1, 0]]
+                pts = np.array(
+                    [[0, 0], [0, h - 1], [w - 1, h - 1], [w - 1, 0]],
+                    dtype=np.float32,
                 ).reshape(-1, 1, 2)
                 transformed_corners = cv2.perspectiveTransform(
                     pts, transformation_matrix
@@ -338,7 +371,7 @@ class BasePipeline:
 
     def is_valid_homography_polygon(
         self,
-        transformed_corners: np.ndarray,
+        transformed_corners: Optional[np.ndarray],
         satellite_image_shape: Tuple[int, int],
     ) -> bool:
         """Validate the geometric plausibility of transformed query corners.
@@ -380,7 +413,7 @@ class BasePipeline:
         return True
 
     def compute_geo_pose(
-        self, satellite_image: GeoSatelliteImage, matching_center: Tuple[int, int]
+        self, satellite_image: Any, matching_center: Tuple[float, float]
     ) -> GpsCoordinate:
         """Compute the GPS coordinates of the drone given the satellite image and the
         matching center.
@@ -394,15 +427,14 @@ class BasePipeline:
         ----------
         satellite_image : GeoSatelliteImage
             the satellite image
-        matching_center : Tuple[int, int]
-            the center of the affine transform
+        matching_center : Tuple[float, float]
+            the normalized center of the projective transform
 
         Returns
         -------
         GpsCoordinate
             the GPS coordinates of the drone
         """
-
         latitude = satellite_image.top_left.lat + abs(matching_center[1]) * (
             satellite_image.bottom_right.lat - satellite_image.top_left.lat
         )
@@ -422,22 +454,22 @@ class BasePipeline:
         output_path : Union[str, Path]
             the output path
         """
-
-        if isinstance(output_path, str):
-            output_path = Path(output_path)
-        if not output_path.parent.exists():
+        out_path = Path(output_path) if isinstance(output_path, str) else output_path
+        if not out_path.parent.exists():
             self.logger.warning(
-                f"Output directory {output_path.parent} does not exist. Creating it."
+                f"Output directory {out_path.parent} does not exist. Creating it."
             )
-            output_path.parent.mkdir(parents=True)
-        cv2.imwrite(str(output_path), image)
+            out_path.parent.mkdir(parents=True)
+        cv2.imwrite(str(out_path), image)
 
     def run_on_image(
-        self, drone_image: DroneImage, output_path: Union[str, Path] = None
+        self, drone_image: DroneImage, output_path: Optional[Union[str, Path]] = None
     ) -> Dict[str, Any]:
         raise NotImplementedError("run_on_image method must be implemented in subclass")
 
-    def run(self, output_path: Union[str, Path] = None):
+    def run(
+        self, output_path: Optional[Union[str, Path]] = None
+    ) -> List[Dict[str, Any]]:
         raise NotImplementedError("run method must be implemented in subclass")
 
     def compute_metrics(self, preds: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -458,12 +490,11 @@ class BasePipeline:
             - min_distance: minimum distance of the matches
             - ratio_matches: ratio of matches to total predictions
         """
-
         num_matches = 0
-        total_distance = 0
+        total_distance = 0.0
         for pred in preds:
-            num_matches += pred["is_match"]
-            total_distance += pred["distance"] if pred["is_match"] else 0
+            num_matches += int(bool(pred["is_match"]))
+            total_distance += float(pred["distance"]) if pred["is_match"] else 0.0
         return {
             "num_matches": num_matches,
             "mae": total_distance / num_matches if num_matches > 0 else 0,
@@ -501,10 +532,10 @@ class BasePipeline:
         -----
         The transformed_corners should contain 4 points (corners) after transformation.
         """
-        transformed_corners = np.int32(transformed_corners)
+        corners_int = transformed_corners.astype(np.int32)
         image_with_polygon = cv2.polylines(
             image,
-            [transformed_corners],
+            [corners_int],
             isClosed=True,
             color=(255, 255, 255),
             thickness=3,
@@ -546,7 +577,7 @@ class BasePipeline:
         return int(round(center[0])), int(round(center[1]))
 
     def normalize_center(
-        self, center: Tuple[int, int], image_shape: Tuple[int, int]
+        self, center: Tuple[int, int], image_shape: Tuple[int, ...]
     ) -> Tuple[float, float]:
         """Normalize the center of the transformed polygon.
 
@@ -554,7 +585,7 @@ class BasePipeline:
         ----------
         center : Tuple[int, int]
             the center of the transformed polygon
-        image_shape : Tuple[int, int]
+        image_shape : Tuple[int, ...]
             the shape of the image
 
         Returns

@@ -1,4 +1,4 @@
-from typing import List, Tuple
+from typing import Callable, Dict, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -62,22 +62,26 @@ class QueryProcessor:
 
     Parameters
     ----------
-    processings : List[str], optional
+    processings : Sequence[str], optional
         the list of processings to apply to the query image, by default None
-    size : Tuple[int, int], optional
+    size : Sequence[int], optional
         the size of the query image, by default None
     camera_model : CameraModel, optional
         the camera model of the query image, by default None
     satellite_resolution : float, optional
         the resolution of the satellite image, by default None
+    yaw_source : str, optional
+        source of yaw angle ("gimbal" or "flight"), by default "gimbal"
+    yaw_offset_deg : float, optional
+        constant yaw calibration offset in degrees, by default 0.0
     """
 
     def __init__(
         self,
-        processings: List[str] = None,
-        size: Tuple[int, int] = None,
-        camera_model: CameraModel = None,
-        satellite_resolution: float = None,
+        processings: Optional[Sequence[str]] = None,
+        size: Optional[Sequence[int]] = None,
+        camera_model: Optional[CameraModel] = None,
+        satellite_resolution: Optional[float] = None,
         yaw_source: str = "gimbal",
         yaw_offset_deg: float = 0.0,
     ) -> None:
@@ -90,11 +94,11 @@ class QueryProcessor:
         self.satellite_resolution = satellite_resolution
         self.yaw_source = yaw_source
         self.yaw_offset_deg = yaw_offset_deg
-        self.fcts = {
+        self.fcts: Dict[str, Callable[[DroneImage], DroneImage]] = {
             "resize": self.resize_image,
             "warp": self.warp_image,
         }
-        self.processings = processings
+        self.processings = list(processings) if processings is not None else None
 
     def __call__(self, query: DroneImage) -> DroneImage:
         """
@@ -135,7 +139,8 @@ class QueryProcessor:
         DroneImage
             the resized query image
         """
-
+        if query.image is None:
+            raise ValueError("query.image must be loaded before resizing.")
         image = query.image
         if self.size is not None:
             height, width = image.shape[:2]
@@ -145,7 +150,11 @@ class QueryProcessor:
             )
             query.image = resized_image
 
-        elif self.camera_model is not None and self.satellite_resolution is not None:
+        elif (
+            self.camera_model is not None
+            and self.satellite_resolution is not None
+            and query.geo_point is not None
+        ):
             new_size = self.compute_resize_shape(
                 self.camera_model, query.geo_point.altitude, self.satellite_resolution
             )
@@ -177,13 +186,12 @@ class QueryProcessor:
         float
             the resize scale
         """
-
         # hvof_m = 2 * altitude * np.tan(hfov / 2)
         hvof_m = 2 * altitude * np.tan(camera_model.hfov_rad / 2)
         # resolution = hvof_m / width
         drone_resolution = hvof_m / camera_model.resolution_width
         # Compute the resize scale
-        resize_scale = drone_resolution / satellite_resolution
+        resize_scale = float(drone_resolution / satellite_resolution)
         return resize_scale
 
     def compute_resize_shape(
@@ -236,6 +244,8 @@ class QueryProcessor:
         DroneImage
             the warped query image
         """
+        if query.image is None:
+            raise ValueError("query.image must be loaded before warping.")
         if self.yaw_source == "gimbal":
             if query.camera_orientation is None:
                 raise ValueError("camera_orientation is missing on query DroneImage.")
@@ -275,14 +285,14 @@ class QueryProcessor:
             rot_mat,
             (new_width, new_height),
             flags=cv2.INTER_LINEAR,
-            borderValue=0,
+            borderValue=(0,),
         )
         valid_mask = cv2.warpAffine(
             np.full((height, width), 255, dtype=np.uint8),
             rot_mat,
             (new_width, new_height),
             flags=cv2.INTER_NEAREST,
-            borderValue=0,
+            borderValue=(0,),
         )
         valid_mask = cv2.erode(valid_mask, np.ones((15, 15), dtype=np.uint8))
         query.image = warped_image

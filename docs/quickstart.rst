@@ -7,11 +7,13 @@ map (``data/map/``) and drone query images (``data/query/``) included in the rep
 Running the Demo Script
 -----------------------
 
-The fastest way to see SVL in action is to run ``scripts/main.py``:
+The fastest way to see SVL in action is to run ``svl-localize`` (or ``scripts/main.py``):
 
 .. code-block:: bash
 
-   poetry run python scripts/main.py
+   uv run svl-localize
+   # or:
+   uv run python scripts/main.py
 
 Visualizations are written to ``data/output/<image_name>_viz.jpg``, and evaluation metrics are
 printed to the console.

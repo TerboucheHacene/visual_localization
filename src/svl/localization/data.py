@@ -1,6 +1,6 @@
 import logging
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import cv2
 import numpy as np
@@ -22,7 +22,7 @@ class GeoDataProcessor:
 
     Parameters
     ----------
-    database_path : Path
+    database_path : Union[str, Path]
         Path to the tile database.
     zoom_level : int
         Zoom level of the map tiles.
@@ -51,26 +51,29 @@ class GeoDataProcessor:
     """
 
     def __init__(
-        self, database_path: Path, zoom_level: int, flight_zone: FlightZone
+        self,
+        database_path: Union[str, Path],
+        zoom_level: int,
+        flight_zone: FlightZone,
     ) -> None:
         """Initialize GeoDataProcessor.
 
         Parameters
         ----------
-        database_path : Path
+        database_path : Union[str, Path]
             Path to the tile database.
         zoom_level : int
             Zoom level of the map tiles.
         flight_zone : FlightZone
             Flight zone definition.
         """
-        self.database_path = database_path
+        self.database_path = Path(database_path)
         self.zoom_level = zoom_level
         self.flight_zone = flight_zone
 
         # Initialize tile reader
         self.tile_reader = TileSatelliteMapReader(
-            db_path=database_path,
+            db_path=self.database_path,
             logger=logging.getLogger(f"{__name__}.TileSatelliteMapReader"),
             zoom_level=zoom_level,
             flight_zone=flight_zone,
@@ -79,7 +82,10 @@ class GeoDataProcessor:
         self.tile_reader.setup_db()
 
     def extract_and_save_cells(
-        self, cell_size: int, cell_stride: int, output_folder: Path
+        self,
+        cell_size: int,
+        cell_stride: int,
+        output_folder: Union[str, Path],
     ) -> None:
         """Extract sections of the flight zone and save them as images.
 
@@ -89,25 +95,27 @@ class GeoDataProcessor:
             Size of the cell in tiles.
         cell_stride : int
             Stride of the cell in tiles.
-        output_folder : Path
+        output_folder : Union[str, Path]
             Path to the output folder.
         """
+        out_dir = Path(output_folder)
         cell_images, metadata = self.generate_cell_images(
             grid_size=cell_size, stride=cell_stride
         )
 
-        if not output_folder.exists():
-            output_folder.mkdir(parents=True)
+        if not out_dir.exists():
+            out_dir.mkdir(parents=True)
 
-        images_path = output_folder / "images"
+        images_path = out_dir / "images"
         if not images_path.exists():
             images_path.mkdir(parents=True)
 
         for idx, cell_image in enumerate(cell_images):
-            cv2.imwrite(str(images_path / metadata[idx]["Filename"]), cell_image)
+            filename = str(metadata[idx]["Filename"])
+            cv2.imwrite(str(images_path / filename), cell_image)
 
         df = pd.DataFrame(metadata)
-        df.to_csv(output_folder / "metadata.csv", index=False)
+        df.to_csv(out_dir / "metadata.csv", index=False)
 
     def partition_flight_zone(
         self,
@@ -161,8 +169,8 @@ class GeoDataProcessor:
         return self.tile_reader[0].tile.tile_size
 
     def generate_cell_images(
-        self, grid_size: int, stride: int = None
-    ) -> Tuple[List[np.ndarray], List[Dict[str, float]]]:
+        self, grid_size: int, stride: Optional[int] = None
+    ) -> Tuple[List[np.ndarray], List[Dict[str, Any]]]:
         """Generate composite images for each cell.
 
         Parameters
@@ -174,7 +182,7 @@ class GeoDataProcessor:
 
         Returns
         -------
-        Tuple[List[np.ndarray], List[Dict[str, float]]]
+        Tuple[List[np.ndarray], List[Dict[str, Any]]]
             List of composite cell images and their metadata.
         """
         width_in_tiles, height_in_tiles = self.flight_zone.size_in_tiles(
@@ -190,15 +198,18 @@ class GeoDataProcessor:
             stride=(stride, stride),
         )
 
-        cell_images = []
-        all_metadata = []
+        cell_images: List[np.ndarray] = []
+        all_metadata: List[Dict[str, Any]] = []
 
         sample_img = self.tile_reader[0].image
+        if sample_img is None:
+            raise ValueError("Tile images must be loaded before generating cells.")
         tile_size = self.get_tile_size()
 
         for cell in cells:
             cell_w_tiles = cell["end_x"] - cell["start_x"]
             cell_h_tiles = cell["end_y"] - cell["start_y"]
+            super_image: np.ndarray
             if sample_img.ndim == 3:
                 super_image = np.zeros(
                     (
@@ -218,6 +229,8 @@ class GeoDataProcessor:
                 for j in range(cell["start_y"], cell["end_y"]):
                     local_indices = (i, j)
                     image_tile: TileImage = self.tile_reader[local_indices]
+                    if image_tile.image is None:
+                        raise ValueError(f"Tile image at {local_indices} is not loaded.")
 
                     t_size = image_tile.tile.tile_size
                     x_offset = (i - cell["start_x"]) * t_size
@@ -235,8 +248,8 @@ class GeoDataProcessor:
             ].tile
             bottom_right_corner = bottom_right_tile.bottom_right_corner
 
-            metadata = {
-                "Filename": f"grid_{cell['start_x']}_{cell['end_x']}_{cell['start_y']}_{cell['end_y']}_{self.zoom_level}.png",  # noqa: E501
+            metadata: Dict[str, Any] = {
+                "Filename": f"grid_{cell['start_x']}_{cell['end_x']}_{cell['start_y']}_{cell['end_y']}_{self.zoom_level}.png",
                 "Top_left_lat": top_left_tile.lat,
                 "Top_left_lon": top_left_tile.long,
                 "Bottom_right_lat": bottom_right_corner.lat,

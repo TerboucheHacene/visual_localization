@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass, field
 from itertools import product
 from pathlib import Path
-from typing import Generator, List, Tuple, Union
+from typing import Generator, List, Optional, Tuple, Union
 
 import numpy as np
 
@@ -160,7 +160,7 @@ class FlightZone:
         )
 
     @staticmethod
-    def from_yaml(yaml_file: str) -> FlightZone:
+    def from_yaml(yaml_file: Union[str, Path]) -> FlightZone:
         data = YamlParser.load_yaml(yaml_file)
         return FlightZone(
             top_left_lat=data["top_left_lat"],
@@ -170,7 +170,7 @@ class FlightZone:
         )
 
     @staticmethod
-    def from_json(json_file: str) -> FlightZone:
+    def from_json(json_file: Union[str, Path]) -> FlightZone:
         data = JsonParser.load_json(json_file)
         return FlightZone(
             top_left_lat=data["top_left_lat"],
@@ -280,7 +280,7 @@ class FlightZone:
             tiles.append(Tile(x=x, y=y, zoom_level=zoom_level))
         return tiles
 
-    def yield_tiles(self, zoom_level: int) -> Generator[Tile]:
+    def yield_tiles(self, zoom_level: int) -> Generator[Tile, None, None]:
         """Get a generator of tiles that are within the flight zone at the given zoom level.
 
         Parameters
@@ -290,7 +290,7 @@ class FlightZone:
 
         Returns
         -------
-        Generator[Tile]
+        Generator[Tile, None, None]
             generator of tiles within the flight zone
         """
         top_left = self.top_left_tile(zoom_level)
@@ -302,7 +302,7 @@ class FlightZone:
 
     def yield_tiles_with_indices(
         self, zoom_level: int
-    ) -> Generator[Tuple[Tile, Tuple[int, int]]]:
+    ) -> Generator[Tuple[Tile, Tuple[int, int]], None, None]:
         """Get a generator of tiles and their indices that are within the flight zone.
 
         Parameters
@@ -360,11 +360,11 @@ class CameraModel:
     resolution_height: int
     hfov_deg: float
     hfov_rad: float = field(init=False)
-    resolution: Tuple = field(init=False)
+    resolution: Tuple[int, int] = field(init=False)
     aspect_ratio: float = field(init=False)
     focal_length_px: float = field(init=False)
-    principal_point_x: float = None
-    principal_point_y: float = None
+    principal_point_x: Optional[float] = None
+    principal_point_y: Optional[float] = None
 
     def __post_init__(self) -> None:
         self.hfov_rad = self.hfov_deg * (math.pi / 180)
@@ -377,7 +377,7 @@ class CameraModel:
             self.principal_point_y = self.resolution_height / 2
 
     @staticmethod
-    def from_yaml(yaml_file: str) -> CameraModel:
+    def from_yaml(yaml_file: Union[str, Path]) -> CameraModel:
         data = YamlParser.load_yaml(yaml_file)
         return CameraModel(
             focal_length=data["focal_length"],
@@ -387,7 +387,7 @@ class CameraModel:
         )
 
     @staticmethod
-    def from_json(json_file: str) -> CameraModel:
+    def from_json(json_file: Union[str, Path]) -> CameraModel:
         data = JsonParser.load_json(json_file)
         return CameraModel(
             focal_length=data["focal_length"],
@@ -426,16 +426,17 @@ class DroneImage:
     """
 
     image_path: Path
-    geo_point: GeoPoint = None
-    camera_orientation: Orientation = None
-    drone_orientation: Orientation = None
-    camera_model: CameraModel = None
-    image: np.ndarray = None
-    key_points: ImageKeyPoints = None
-    valid_mask: np.ndarray = None
+    geo_point: Optional[GeoPoint] = None
+    camera_orientation: Optional[Orientation] = None
+    drone_orientation: Optional[Orientation] = None
+    camera_model: Optional[CameraModel] = None
+    image: Optional[np.ndarray] = None
+    key_points: Optional[ImageKeyPoints] = None
+    valid_mask: Optional[np.ndarray] = None
     name: str = field(init=False)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
+        self.image_path = Path(self.image_path)
         self.name = self.image_path.stem
 
 
@@ -463,14 +464,16 @@ class GeoSatelliteImage:
     """
 
     image_path: Path
-    top_left: GpsCoordinate = None
-    bottom_right: GpsCoordinate = None
-    image: np.ndarray = None
-    index: int = None
-    key_points: ImageKeyPoints = None
+    top_left: Optional[GpsCoordinate] = None
+    bottom_right: Optional[GpsCoordinate] = None
+    image: Optional[np.ndarray] = None
+    size: Optional[Tuple[int, int]] = None
+    index: Optional[int] = None
+    key_points: Optional[ImageKeyPoints] = None
     name: str = field(init=False)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
+        self.image_path = Path(self.image_path)
         self.name = self.image_path.stem
 
 
@@ -497,12 +500,14 @@ class TileImage:
 
     tile: Tile
     image_path: Union[str, Path]
-    index: Tuple[int, int] = None
-    image: np.ndarray = None
-    key_points: ImageKeyPoints = None
+    index: Optional[Tuple[int, int]] = None
+    image: Optional[np.ndarray] = None
+    size: Optional[Tuple[int, int]] = None
+    key_points: Optional[ImageKeyPoints] = None
     name: str = field(init=False)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
+        self.image_path = Path(self.image_path)
         self.name = self.image_path.stem
 
 
@@ -523,6 +528,6 @@ class Mosaic:
     """
 
     zoom_level: int
-    image: np.ndarray = None
-    key_points: ImageKeyPoints = None
-    flight_zone: FlightZone = None
+    image: Optional[np.ndarray] = None
+    key_points: Optional[ImageKeyPoints] = None
+    flight_zone: Optional[FlightZone] = None

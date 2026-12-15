@@ -3,7 +3,7 @@ from typing import Tuple
 
 from svl.tms.schemas import GpsCoordinate, TileCoordinate
 from svl.utils.checks import check_gps_coordinate, check_tile_coordinate
-from svl.utils.constants import EARTH_RADIUS, EQUTORIAL_CIRCUMFERENCE_METERS, TILE_SIZE
+from svl.utils.constants import EARTH_RADIUS, EQUATORIAL_CIRCUMFERENCE_METERS, TILE_SIZE
 
 
 def get_tile_xy_from_lat_long(
@@ -121,7 +121,7 @@ def resolution_at_zoom_level(
         spatial resolution
     """
 
-    equator_circumference = EQUTORIAL_CIRCUMFERENCE_METERS
+    equator_circumference = EQUATORIAL_CIRCUMFERENCE_METERS
     resolution_at_zoom_0 = equator_circumference / tile_size
     return resolution_at_zoom_0 * math.cos(math.radians(lat)) / 2**zoom_level
 

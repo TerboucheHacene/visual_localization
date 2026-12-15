@@ -53,38 +53,37 @@ Then you need to use gitmodules to clone the *superglue_lib* submodule:
 git submodule update --init --recursive
 ```
 
-To install the dependencies, you need to use *poetry*. If you don't have it installed, you can install it using the following command:
+To install the dependencies, install [uv](https://docs.astral.sh/uv/) if you don't already have it:
 
 ```bash
-pip install poetry
+curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-Then you can install the dependencies using the following command:
+Then sync the environment (Python 3.10–3.12, PyTorch 2.x, plus test and lint tools):
 
 ```bash
-poetry install
+uv sync
 ```
-This will install all the dependencies needed for the project (including the dev, docs and tests dependencies). If you want to install only the dependencies needed for the project, you can use the following command:
+
+To install only the core runtime dependencies:
 
 ```bash
-poetry install --only main
+uv sync --no-default-groups
 ```
 
-To activate the virtual environment, you can use the following command:
+To run the localization pipeline on the bundled sample dataset (auto-detects CUDA / CPU):
 
 ```bash
-poetry shell
+uv run svl-localize
+# or equivalently:
+uv run python scripts/main.py
 ```
 
-To run the main script, you can use the following command:
-
-```bash
-python scripts/main.py
-```
+Run `uv run svl-localize --help` or `uv run svl-download-tiles --help` to inspect all CLI options.
 
 ## Satellite Geo-Referenced Database
 
-Because the flight zone is generally large, it is not practical to store the satellite images in a single file. Instead, the map is split into different sections, each one is defined by the two goegraphical coordinates, a (latitude, longitude) pair for the top left corner and one for the right bottom corner. Each section is stored as a separate file. All the metadata of the sections are stored in a CSV file. The CSV file contains the following columns, which are stored in the **SatelliteMapReader.COLUMN_NAMES** list (in the **svl.satellite_map_reader** module):
+Because the flight zone is generally large, it is not practical to store the satellite images in a single file. Instead, the map is split into different sections, each one is defined by the two geographical coordinates, a (latitude, longitude) pair for the top left corner and one for the bottom right corner. Each section is stored as a separate file. All the metadata of the sections are stored in a CSV file. The CSV file contains the following columns, which are stored in the **SatelliteMapReader.COLUMN_NAMES** list (in the **svl.localization.map_reader** module):
 
 ```
 "Filename",
@@ -94,7 +93,7 @@ Because the flight zone is generally large, it is not practical to store the sat
 "Bottom_right_long",
 ```
 
-The geo-referenced database which have been used in the paper is stored in the **data/maps** directory. The flight zone is defined by the following coordinates:
+The geo-referenced database which has been used in the paper is stored in the **data/map** directory. The flight zone is defined by the following coordinates:
 
 ```
 top_left_lat = 60.408615
@@ -136,20 +135,27 @@ The full dataset can be found [here](https://utufi.sharepoint.com/sites/msteams_
 
 Before you run your code, you need to have:
 
-1. A satellite geo-referenced database that contains the satellite images, stored in the **data/maps** directory. Feel free to use the provided database or create your own database.
+1. A satellite geo-referenced database that contains the satellite images, stored in the **data/map** directory. Feel free to use the provided database or create your own database.
 2. A query image dataset that contains the query images, stored in the **data/query** directory. Feel free to use the provided dataset or create your own dataset.
-3. Make sure that the metadata file of the satellite images and the query images are stored in the **data/maps** and **data/query** directories respectively.
+3. Make sure that the metadata file of the satellite images and the query images are stored in the **data/map** and **data/query** directories respectively.
 
-To localize the UAV in the satellite geo-referenced database, you can use the **svl.localization.Pipeline** class to run the full pipeline.
+To localize the UAV in the satellite geo-referenced database, you can use the **svl.localization.pipeline.Pipeline** class to run the full pipeline.
 
 ```python
+import logging
+from svl.keypoint_pipeline.detection_and_description import SuperPointAlgorithm
+from svl.keypoint_pipeline.matcher import SuperGlueMatcher
+from svl.localization.base import PipelineConfig
+from svl.localization.drone_streamer import DroneImageStreamer
+from svl.localization.map_reader import SatelliteMapReader
 from svl.localization.pipeline import Pipeline
+from svl.localization.preprocessing import QueryProcessor
 
 # create the map reader
 map_reader = SatelliteMapReader(...)
 
 # create the drone streamer
-streamer = DroneStreamer(...)
+streamer = DroneImageStreamer(...)
 
 # create the detector
 superpoint_algorithm = SuperPointAlgorithm(...)
@@ -161,10 +167,10 @@ superglue_matcher = SuperGlueMatcher(...)
 query_processor = QueryProcessor(...)
 
 # create the config
-config = Config(...)
+config = PipelineConfig(...)
 
 # create the logger
-logger = Logger(...)
+logger = logging.getLogger("svl.Pipeline")
 
 # create the pipeline
 pipeline = Pipeline(

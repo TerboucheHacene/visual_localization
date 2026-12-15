@@ -1,68 +1,86 @@
 import json
 from abc import ABC, abstractmethod
-from typing import Dict
+from pathlib import Path
+from typing import Any, Dict, Union
 
 import yaml
 
+PathLike = Union[str, Path]
+
 
 class Parser(ABC):
-    """Abstract class for parsers."""
+    """Abstract class for configuration/data parsers."""
 
     @staticmethod
     @abstractmethod
-    def load(file: str) -> Dict:
+    def load(file: PathLike) -> Dict[str, Any]:
         """Load data from a file.
 
         Parameters
         ----------
-        file : str
+        file : Union[str, Path]
             file path
 
         Returns
         -------
-        Dict
-            data
+        Dict[str, Any]
+            loaded data
         """
-        pass
 
     @staticmethod
     @abstractmethod
-    def dump(data: Dict, file: str) -> None:
+    def dump(data: Dict[str, Any], file: PathLike) -> None:
         """Dump data to a file.
 
         Parameters
         ----------
-        data : Dict
+        data : Dict[str, Any]
             data to dump
-        file : str
+        file : Union[str, Path]
             file path
         """
-        pass
 
 
 class YamlParser(Parser):
     """YAML parser."""
 
     @staticmethod
-    def load_yaml(yaml_file: str) -> Dict:
-        with open(yaml_file, "r") as file:
-            return yaml.load(file, Loader=yaml.FullLoader)
+    def load(file: PathLike) -> Dict[str, Any]:
+        with open(file, "r", encoding="utf-8") as handle:
+            data = yaml.safe_load(handle)
+        return data if data is not None else {}
 
     @staticmethod
-    def dump_yaml(data: Dict, yaml_file: str) -> None:
-        with open(yaml_file, "w") as file:
-            yaml.dump(data, file)
+    def dump(data: Dict[str, Any], file: PathLike) -> None:
+        with open(file, "w", encoding="utf-8") as handle:
+            yaml.safe_dump(data, handle)
+
+    @staticmethod
+    def load_yaml(yaml_file: PathLike) -> Dict[str, Any]:
+        return YamlParser.load(yaml_file)
+
+    @staticmethod
+    def dump_yaml(data: Dict[str, Any], yaml_file: PathLike) -> None:
+        YamlParser.dump(data, yaml_file)
 
 
 class JsonParser(Parser):
     """JSON parser."""
 
     @staticmethod
-    def load_json(json_file: str) -> Dict:
-        with open(json_file, "r") as file:
-            return json.load(file)
+    def load(file: PathLike) -> Dict[str, Any]:
+        with open(file, "r", encoding="utf-8") as handle:
+            return json.load(handle)
 
     @staticmethod
-    def dump_json(data: Dict, json_file: str) -> None:
-        with open(json_file, "w") as file:
-            json.dump(data, file)
+    def dump(data: Dict[str, Any], file: PathLike) -> None:
+        with open(file, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+
+    @staticmethod
+    def load_json(json_file: PathLike) -> Dict[str, Any]:
+        return JsonParser.load(json_file)
+
+    @staticmethod
+    def dump_json(data: Dict[str, Any], json_file: PathLike) -> None:
+        JsonParser.dump(data, json_file)

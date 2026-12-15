@@ -1,15 +1,13 @@
 import logging
 from pathlib import Path
-from typing import Any, Dict, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
-import cv2
 import matplotlib.cm as cm
 import numpy as np
 from tqdm import tqdm
 
 from superglue_lib.models.utils import make_matching_plot_fast
-from svl.keypoint_pipeline.base import CombinedKeyPointAlgorithm
-from svl.keypoint_pipeline.matcher import KeyPointMatcher
+from svl.keypoint_pipeline.base import CombinedKeyPointAlgorithm, KeyPointMatcher
 from svl.keypoint_pipeline.typing import ImageKeyPoints
 from svl.localization.base import BasePipeline, PipelineConfig
 from svl.localization.drone_streamer import DroneImageStreamer
@@ -50,8 +48,7 @@ class TilePipeline(BasePipeline):
         config: PipelineConfig,
         query_processor: QueryProcessor,
         logger: logging.Logger,
-    ):
-
+    ) -> None:
         super().__init__(
             drone_streamer=drone_streamer,
             map_reader=map_reader,
@@ -63,7 +60,7 @@ class TilePipeline(BasePipeline):
         )
 
     def compute_geo_pose(
-        self, satellite_tile: TileImage, matching_center: Tuple[int, int]
+        self, satellite_tile: TileImage, matching_center: Tuple[float, float]
     ) -> GpsCoordinate:
         """Compute the GPS coordinates of the drone image based on the satellite tile.
 
@@ -71,15 +68,14 @@ class TilePipeline(BasePipeline):
         ----------
         satellite_tile : TileImage
             satellite tile image
-        matching_center : Tuple[int, int]
-            center of the matching keypoints
+        matching_center : Tuple[float, float]
+            normalized center of the projected query footprint in ``[0, 1]``
 
         Returns
         -------
         GpsCoordinate
             GPS coordinates of the drone image
         """
-
         # Get the top left and bottom right corners of the tile
         top_left_lat = satellite_tile.tile.lat
         top_left_long = satellite_tile.tile.long
@@ -93,7 +89,7 @@ class TilePipeline(BasePipeline):
         return GpsCoordinate(lat=latitude, long=longitude)
 
     def run_on_image(
-        self, drone_image: DroneImage, output_path: Union[str, Path] = None
+        self, drone_image: DroneImage, output_path: Optional[Union[str, Path]] = None
     ) -> Dict[str, Any]:
         """Run the pipeline on a single drone image.
 
@@ -101,7 +97,7 @@ class TilePipeline(BasePipeline):
         ----------
         drone_image : DroneImage
             drone image to process
-        output_path : Union[str, Path], optional
+        output_path : Optional[Union[str, Path]], optional
             path to save the visualization, by default None
 
         Returns
@@ -109,76 +105,80 @@ class TilePipeline(BasePipeline):
         Dict[str, Any]
             results of the pipeline
         """
-
         self.logger.info(f"Processing image {drone_image.name}")
+        if drone_image.image is None:
+            raise ValueError(f"Drone image {drone_image.name} is not loaded.")
 
-        best_score = (-1, -1.0)
-        best_dst = None
-        best_denormalized_center = None
-        matched_image = None
+        best_score: Tuple[int, float] = (-1, -1.0)
+        best_dst: Optional[np.ndarray] = None
+        best_denormalized_center: Optional[Tuple[int, int]] = None
+        matched_image: Optional[TileImage] = None
         is_match = False
-        predicted_coordinates = None
-        center = None
-        distance = None
-        matched_kpts0 = None
-        matched_kpts1 = None
-        features_mean = None
-        matched_confidence = None
-        matched_valid = None
-        matched_inliers = None
+        predicted_coordinates: Optional[GpsCoordinate] = None
+        center: Optional[Tuple[float, float]] = None
+        distance: Optional[float] = None
+        matched_kpts0: Optional[np.ndarray] = None
+        matched_kpts1: Optional[np.ndarray] = None
+        features_mean: Optional[np.ndarray] = None
+        matched_confidence: Optional[np.ndarray] = None
+        matched_valid: Optional[np.ndarray] = None
+        matched_inliers: Optional[int] = None
 
-        drone_image.key_points = self.detector.detect_and_describe_keypoints(
-            drone_image.image
-        )
-        if (
-            drone_image.valid_mask is not None
-            and len(drone_image.key_points.keypoints) > 0
-        ):
-            pts_int = np.round(drone_image.key_points.keypoints).astype(int)
+        drone_kps = self.detector.detect_and_describe_keypoints(drone_image.image)
+        if drone_image.valid_mask is not None and len(drone_kps.keypoints) > 0:
+            kpts_arr = np.asarray(drone_kps.keypoints)
+            pts_int = np.round(kpts_arr).astype(int)
             mh, mw = drone_image.valid_mask.shape[:2]
             xs = np.clip(pts_int[:, 0], 0, mw - 1)
             ys = np.clip(pts_int[:, 1], 0, mh - 1)
             keep = drone_image.valid_mask[ys, xs] > 0
-            drone_image.key_points = ImageKeyPoints(
-                keypoints=drone_image.key_points.keypoints[keep],
-                descriptors=drone_image.key_points.descriptors[keep],
+            drone_kps = ImageKeyPoints(
+                keypoints=drone_kps.keypoints[keep],
+                descriptors=drone_kps.descriptors[keep],
                 scores=(
-                    drone_image.key_points.scores[keep]
-                    if drone_image.key_points.scores is not None
-                    else None
+                    drone_kps.scores[keep] if drone_kps.scores is not None else None
                 ),
-                image_size=drone_image.key_points.image_size,
+                image_size=drone_kps.image_size,
             )
-        gt_coordinates = GpsCoordinate(
-            lat=drone_image.geo_point.latitude,
-            long=drone_image.geo_point.longitude,
+        drone_image.key_points = drone_kps
+
+        gt_coordinates: Optional[GpsCoordinate] = (
+            GpsCoordinate(
+                lat=drone_image.geo_point.latitude,
+                long=drone_image.geo_point.longitude,
+            )
+            if drone_image.geo_point is not None
+            else None
         )
+
         for idx in tqdm(
             range(len(self.map_reader)),
             desc="Matching images",
             total=len(self.map_reader),
         ):
             satellite_image: TileImage = self.map_reader[idx]
+            if satellite_image.key_points is None or satellite_image.image is None:
+                continue
 
             # Match the keypoints
             matches, confidence = self.matcher.match_keypoints(
-                drone_image.key_points, satellite_image.key_points
+                drone_kps, satellite_image.key_points
             )
             valid = matches > -1
-            mkpts0 = drone_image.key_points.keypoints[valid]
-            mkpts1 = satellite_image.key_points.keypoints[matches[valid]]
+            mkpts0 = np.asarray(drone_kps.keypoints)[valid]
+            mkpts1 = np.asarray(satellite_image.key_points.keypoints)[matches[valid]]
 
             if len(mkpts0) < 4:
-                logging.debug(
+                self.logger.debug(
                     f"Skipping image {satellite_image.name} not enough matches {len(mkpts0)}"
                 )
                 continue
 
             ret, num_inliers, dst = self.estimate_and_apply_geometric_transform(
-                mkpts0, mkpts1, drone_image.image.shape[:2]
+                mkpts0, mkpts1, (drone_image.image.shape[0], drone_image.image.shape[1])
             )
 
-            if not ret or num_inliers < self.config.min_inliers:
+            if not ret or dst is None or num_inliers < self.config.min_inliers:
                 continue
 
             mean_conf = float(np.mean(confidence[valid])) if np.any(valid) else 0.0
@@ -189,7 +189,8 @@ class TilePipeline(BasePipeline):
             if (
                 self.config.check_homography_geometry
                 and not self.is_valid_homography_polygon(
-                    dst, satellite_image.image.shape[:2]
+                    dst,
+                    (satellite_image.image.shape[0], satellite_image.image.shape[1]),
                 )
             ):
                 continue
@@ -223,12 +224,25 @@ class TilePipeline(BasePipeline):
             matched_valid = valid
             matched_inliers = num_inliers
 
-        if best_dst is not None:
+        if (
+            best_dst is not None
+            and matched_image is not None
+            and center is not None
+            and best_denormalized_center is not None
+            and features_mean is not None
+            and matched_confidence is not None
+            and matched_valid is not None
+        ):
             predicted_coordinates = self.compute_geo_pose(matched_image, center)
-            distance = haversine_distance(gt_coordinates, predicted_coordinates)
+            if gt_coordinates is not None:
+                distance = haversine_distance(gt_coordinates, predicted_coordinates)
             is_match = True
             color = cm.jet(matched_confidence[matched_valid])
-            if output_path:
+            if (
+                output_path
+                and matched_image.image is not None
+                and matched_image.key_points is not None
+            ):
                 viz_satellite_image = matched_image.image.copy()
                 viz_satellite_image = self.draw_transform_polygon_on_image(
                     viz_satellite_image, best_dst
@@ -240,14 +254,14 @@ class TilePipeline(BasePipeline):
                 viz_drone_image = self.draw_center(
                     viz_drone_image, (int(features_mean[0]), int(features_mean[1]))
                 )
-                output_path = (
+                out_dir = (
                     Path(output_path) if isinstance(output_path, str) else output_path
                 )
-                viz_path = output_path / f"{drone_image.name}_viz.jpg"
+                viz_path = out_dir / f"{drone_image.name}_viz.jpg"
                 out = make_matching_plot_fast(
                     image0=viz_drone_image,
                     image1=viz_satellite_image,
-                    kpts0=drone_image.key_points.keypoints,
+                    kpts0=drone_kps.keypoints,
                     kpts1=matched_image.key_points.keypoints,
                     mkpts0=matched_kpts0,
                     mkpts1=matched_kpts1,
@@ -260,11 +274,12 @@ class TilePipeline(BasePipeline):
                         f"Pred: {predicted_coordinates}",
                     ],
                 )
-                cv2.imwrite(str(viz_path), out)
+                self.save_viz(out, viz_path)
             self.logger.info(
                 f"Predicted coordinates: {predicted_coordinates}, GT coordinates: {gt_coordinates}"
             )
-            self.logger.info(f"Haversine distance in meters: {distance * 1000}")
+            if distance is not None:
+                self.logger.info(f"Haversine distance in meters: {distance * 1000}")
         else:
             self.logger.warning(f"No match found for {drone_image.name}")
 
@@ -279,17 +294,19 @@ class TilePipeline(BasePipeline):
             "distance": distance * 1000 if distance is not None else None,
         }
 
-    def run(self, output_path: Union[str, Path] = None) -> list[Dict[str, Any]]:
+    def run(
+        self, output_path: Optional[Union[str, Path]] = None
+    ) -> List[Dict[str, Any]]:
         """Run the pipeline on all drone images.
 
         Parameters
         ----------
-        output_path : Union[str, Path], optional
+        output_path : Optional[Union[str, Path]], optional
             path to save the visualization, by default None
 
         Returns
         -------
-        list[Dict[str, Any]]
+        List[Dict[str, Any]]
             results of the pipeline for each drone image
         """
         results = []

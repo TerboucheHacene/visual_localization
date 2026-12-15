@@ -159,8 +159,8 @@ def test_downloader_fixes_headers_mosaic_size_channels_and_geotiff(tmp_path: Pat
         assert ds.count == 1
         assert ds.width == 512 and ds.height == 512
         assert ds.transform.e < 0  # north-up!
-        lon0, lat0 = ds.transform * (0, 0)
-        lon1, lat1 = ds.transform * (512, 512)
+        lon0, lat0 = ds.transform @ (0, 0)
+        lon1, lat1 = ds.transform @ (512, 512)
         assert abs(lat0 - tl.lat) < 1e-9
         assert abs(lon0 - tl.long) < 1e-9
         assert abs(lat1 - br.bottom_right_corner.lat) < 1e-9

@@ -1,6 +1,6 @@
 import logging
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import cv2
 import numpy as np
@@ -20,22 +20,21 @@ from svl.tms.data_structures import (
 from svl.tms.schemas import GpsCoordinate
 
 
-class SatelliteMapReader(BaseMapReader):
-    """Class for reading and processing satellite map images
+class SatelliteMapReader(BaseMapReader[GeoSatelliteImage]):
+    """Class for reading and processing satellite map images.
 
     This class reads satellite map images and their metadata from a directory.
     The metadata is expected to be in a CSV file with the columns specified in the
     `COLUMN_NAMES` attribute.
 
-
     Parameters
     ----------
-    db_path : Path
+    db_path : Union[str, Path]
         Path to the directory containing the images
     logger : logging.Logger
         Logger object
-    resize_size : Tuple[int, int]
-        Size to resize the images to
+    resize_size : Optional[Sequence[int]], optional
+        Size to resize the images to, by default None
     cv2_read_mode : int, optional
         OpenCV read mode, by default cv2.IMREAD_GRAYSCALE
     metadata_method : str, optional
@@ -55,15 +54,16 @@ class SatelliteMapReader(BaseMapReader):
 
     def __init__(
         self,
-        db_path: Path,
+        db_path: Union[str, Path],
         logger: logging.Logger,
-        resize_size: Tuple[int, int],
+        resize_size: Optional[Sequence[int]] = None,
         cv2_read_mode: int = cv2.IMREAD_GRAYSCALE,
         metadata_method: str = "CSV",
     ) -> None:
         super().__init__(db_path, logger, resize_size, cv2_read_mode)
         if metadata_method not in self.METADATA_METHOD:
             raise ValueError(f"Invalid metadata method {metadata_method}")
+        self._geo_metadata: Optional[pd.DataFrame] = None
 
     def setup_db(self) -> None:
         """Setup the image database."""
@@ -75,7 +75,7 @@ class SatelliteMapReader(BaseMapReader):
     def initialize_db(self) -> None:
         """Initialize the image database."""
         super()._initialize_db()
-        self._geo_metadata: pd.DataFrame = None
+        self._geo_metadata = None
 
     def _build_image_db(self) -> None:
         """Build the image database from the images in the directory."""
@@ -96,7 +96,7 @@ class SatelliteMapReader(BaseMapReader):
             f"Image database built successfully with {self._num_images} images"
         )
 
-    def _load_csv_metadata(self):
+    def _load_csv_metadata(self) -> None:
         """Load metadata from a CSV file into a DataFrame."""
         csv_files = list(self.db_path.glob("*.csv"))
         if len(csv_files) == 0:
@@ -125,16 +125,18 @@ class SatelliteMapReader(BaseMapReader):
     def set_metadata_for_all_images(self) -> None:
         """Set metadata for all images in the database."""
         self.logger.info("Setting metadata for all images")
+        if self._geo_metadata is None:
+            raise ValueError("Metadata not loaded; call _load_csv_metadata() first.")
 
         for img_info in tqdm(self._image_db):
-            img_metadata = self._geo_metadata[
+            img_metadata_df = self._geo_metadata[
                 self._geo_metadata["Filename"] == img_info.name
             ]
-            if len(img_metadata) == 1:
-                img_metadata = img_metadata.to_dict(orient="records")[0]
-                del img_metadata["Filename"]
-                self.set_image_metadata(img_info.name, img_metadata)
-            elif len(img_metadata) > 1:
+            if len(img_metadata_df) == 1:
+                record: Dict[str, Any] = img_metadata_df.to_dict(orient="records")[0]
+                record.pop("Filename", None)
+                self.set_image_metadata(img_info.name, record)
+            elif len(img_metadata_df) > 1:
                 self.logger.warning(
                     f"Multiple metadata entries found for image {img_info.name}"
                 )
@@ -142,11 +144,17 @@ class SatelliteMapReader(BaseMapReader):
                 self.logger.warning(f"Metadata not found for image {img_info.name}")
 
     @property
-    def goe_metadata(self) -> pd.DataFrame:
+    def geo_metadata(self) -> Optional[pd.DataFrame]:
+        """Geo-referencing metadata DataFrame for all satellite images."""
+        return self._geo_metadata
+
+    @property
+    def goe_metadata(self) -> Optional[pd.DataFrame]:
+        """Deprecated alias for :attr:`geo_metadata`."""
         return self._geo_metadata
 
 
-class TileSatelliteMapReader(BaseMapReader):
+class TileSatelliteMapReader(BaseMapReader[TileImage]):
     """Class for reading and processing satellite map images in a tile-based format.
 
     This class reads satellite map images in a tile-based format from a directory.
@@ -155,39 +163,37 @@ class TileSatelliteMapReader(BaseMapReader):
 
     Parameters
     ----------
-    db_path : Path
+    db_path : Union[str, Path]
         Path to the directory containing the images
-    logger : logging.Logger
-        Logger object
     zoom_level : int
         Zoom level of the tile images
-    resize_size : Tuple[int, int]
-        Size to resize the images to
-    flight_zone : FlightZone
-        Flight zone of the images
+    logger : logging.Logger
+        Logger object
+    flight_zone : Optional[FlightZone], optional
+        Flight zone of the images, by default None
     cv2_read_mode : int, optional
-        OpenCV read mode, by default cv2.IMREAD_COLOR
-
+        OpenCV read mode, by default cv2.IMREAD_GRAYSCALE
     """
 
     def __init__(
         self,
-        db_path: Path,
+        db_path: Union[str, Path],
         zoom_level: int,
         logger: logging.Logger,
-        flight_zone: FlightZone = None,
+        flight_zone: Optional[FlightZone] = None,
         cv2_read_mode: int = cv2.IMREAD_GRAYSCALE,
     ) -> None:
         super().__init__(db_path, logger, None, cv2_read_mode)
         self.zoom_level = zoom_level
         self.flight_zone = flight_zone
+        self._mosaic: Optional[Mosaic] = None
 
     def initialize_db(self) -> None:
         """Initialize the image database."""
         super()._initialize_db()
-        self._image_db: List[TileImage] = list()
-        self._num_images: int = 0
-        self._mosaic: Mosaic = None
+        self._image_db: List[TileImage] = []
+        self._num_images = 0
+        self._mosaic = None
         self._is_loaded = False
         self._is_described = False
 
@@ -215,31 +221,24 @@ class TileSatelliteMapReader(BaseMapReader):
         TileImage
             Image object
         """
-
         if isinstance(key, int):
             if key < 0 or key >= len(self._image_db):
                 raise IndexError("Index out of range")
             return self._image_db[key]
-        elif isinstance(key, str):
-            if key not in self.image_names:
-                raise KeyError(f"Image with name {key} not found in the database")
+        if isinstance(key, str):
             for img_info in self._image_db:
                 if img_info.name == key:
                     return img_info
-
-        elif isinstance(key, tuple):
+            raise KeyError(f"Image with name {key} not found in the database")
+        if isinstance(key, tuple):
             if len(key) != 2:
                 raise ValueError("Key must be a tuple of two integers")
             x, y = key
-            ret = None
             for img_info in self._image_db:
                 if img_info.index == (x, y):
-                    ret = img_info
-            if ret is None:
-                raise KeyError(f"Image with index {key} not found in the database")
-            return ret
-        else:
-            raise KeyError("Key must be either an integer or a string")
+                    return img_info
+            raise KeyError(f"Image with index {key} not found in the database")
+        raise KeyError("Key must be an integer, a string, or a (x, y) tuple")
 
     def _build_image_db_with_flight_zone(self) -> None:
         """Build the image database with a flight zone.
@@ -248,6 +247,8 @@ class TileSatelliteMapReader(BaseMapReader):
         indices are calculated based on the flight zone. The corresponding images
         are loaded from the database.
         """
+        if self.flight_zone is None:
+            raise ValueError("Flight zone must be set before building the database.")
 
         self.logger.info(f"Building image database from {self.db_path}")
         img_count = 0
@@ -269,14 +270,13 @@ class TileSatelliteMapReader(BaseMapReader):
                 raise FileNotFoundError(f"Image file not found at {image_path}")
         self._num_images = img_count
 
-    def _build_image_db(self):
+    def _build_image_db(self) -> None:
         """Build the image database from the images in the directory.
 
         This method builds the image database from the images in the directory. The
         tile indices are extracted from the image names. The flight zone is calculated
         based on the top-left and bottom-right tiles.
         """
-
         if self.flight_zone is not None:
             raise ValueError(
                 "Flight zone is set, use _build_image_db_with_flight_zone()"
@@ -286,7 +286,7 @@ class TileSatelliteMapReader(BaseMapReader):
         img_idx = 0
         for image_path in tqdm(sorted(self.db_path.glob("*"))):
             if image_path.suffix in self.IMAGE_EXTENSIONS:
-                filename = image_path.stem  # x_y_z.jpg
+                filename = image_path.stem  # x_y_z
                 image_zoom_level = int(filename.split("_")[2])
                 if image_zoom_level != self.zoom_level:
                     raise ValueError(
@@ -330,14 +330,12 @@ class TileSatelliteMapReader(BaseMapReader):
         """Get the top-left tile in the database."""
         x_min = min([img.tile.x for img in self._image_db])
         y_min = min([img.tile.y for img in self._image_db])
-        # TODO: ensure both xmin and ymin exist together in the same tile
         return Tile(x=x_min, y=y_min, zoom_level=self.zoom_level)
 
     def get_bottom_right_tile(self) -> Tile:
         """Get the bottom-right tile in the database."""
         x_max = max([img.tile.x for img in self._image_db])
         y_max = max([img.tile.y for img in self._image_db])
-        # TODO: ensure both xmax and ymax exist together in the same tile
         return Tile(x=x_max, y=y_max, zoom_level=self.zoom_level)
 
 
@@ -350,7 +348,7 @@ class MosaicSatelliteMapReader(TileSatelliteMapReader):
 
     Parameters
     ----------
-    db_path : Path
+    db_path : Union[str, Path]
         Path to the tile database
     zoom_level : int
         Zoom level of the map tiles
@@ -364,28 +362,12 @@ class MosaicSatelliteMapReader(TileSatelliteMapReader):
 
     def __init__(
         self,
-        db_path: Path,
+        db_path: Union[str, Path],
         zoom_level: int,
         logger: logging.Logger,
         flight_zone: Optional[FlightZone] = None,
         cv2_read_mode: int = cv2.IMREAD_GRAYSCALE,
     ) -> None:
-        """
-        Initialize the MosaicSatelliteMapReader.
-
-        Parameters
-        ----------
-        db_path : Path
-            Path to the tile database.
-        zoom_level : int
-            Zoom level of the map tiles.
-        logger : logging.Logger
-            Logger object for logging messages.
-        flight_zone : Optional[FlightZone], optional
-            Flight zone definition, by default None.
-        cv2_read_mode : int, optional
-            OpenCV read mode for images, by default cv2.IMREAD_GRAYSCALE.
-        """
         super().__init__(db_path, zoom_level, logger, flight_zone, cv2_read_mode)
         self._mosaic: Optional[Mosaic] = None
 
@@ -404,10 +386,13 @@ class MosaicSatelliteMapReader(TileSatelliteMapReader):
         top_left_tile = self.get_top_left_tile()
         bottom_right_tile = self.get_bottom_right_tile()
         sample_img = self._image_db[0].image
+        if sample_img is None:
+            raise ValueError("Tile images are not loaded.")
         tile_h, tile_w = sample_img.shape[:2]
         width_in_pixels = (bottom_right_tile.x - top_left_tile.x + 1) * tile_w
         height_in_pixels = (bottom_right_tile.y - top_left_tile.y + 1) * tile_h
 
+        mosaic_image: np.ndarray
         if sample_img.ndim == 3:
             mosaic_image = np.zeros(
                 (height_in_pixels, width_in_pixels, sample_img.shape[2]), dtype=np.uint8
@@ -418,12 +403,16 @@ class MosaicSatelliteMapReader(TileSatelliteMapReader):
         for image_tile in self._image_db:
             local_indices = image_tile.index
             image = image_tile.image
+            if local_indices is None or image is None:
+                raise ValueError(
+                    f"Tile {image_tile.name} is missing local indices or image data."
+                )
             x_offset = local_indices[0] * tile_w
             y_offset = local_indices[1] * tile_h
 
-            mosaic_image[
-                y_offset : y_offset + tile_h, x_offset : x_offset + tile_w
-            ] = image
+            mosaic_image[y_offset : y_offset + tile_h, x_offset : x_offset + tile_w] = (
+                image
+            )
 
         return mosaic_image
 

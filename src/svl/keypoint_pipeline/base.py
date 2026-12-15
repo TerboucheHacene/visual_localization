@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Tuple
+from typing import Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -30,7 +30,6 @@ class KeyPointDescriptor(ABC):
         np.ndarray
             descriptors
         """
-        pass
 
 
 class KeyPointDetector(ABC):
@@ -54,9 +53,8 @@ class KeyPointDetector(ABC):
         np.ndarray
             keypoints
         """
-        pass
 
-    def _keypoints_to_array(self, keypoints: Tuple[cv2.KeyPoint]) -> np.ndarray:
+    def _keypoints_to_array(self, keypoints: Sequence[cv2.KeyPoint]) -> np.ndarray:
         return np.array([kp.pt for kp in keypoints], dtype=np.float32)
 
 
@@ -81,7 +79,6 @@ class CombinedKeyPointAlgorithm(ABC):
         np.ndarray
             keypoints
         """
-        pass
 
     @abstractmethod
     def describe_keypoints(self, image: np.ndarray, keypoints: np.ndarray) -> np.ndarray:
@@ -100,7 +97,6 @@ class CombinedKeyPointAlgorithm(ABC):
         np.ndarray
             descriptors
         """
-        pass
 
     @abstractmethod
     def detect_and_describe_keypoints(self, image: np.ndarray) -> ImageKeyPoints:
@@ -117,7 +113,6 @@ class CombinedKeyPointAlgorithm(ABC):
         ImageKeyPoints
             keypoints and descriptors
         """
-        pass
 
 
 class KeyPointMatcher(ABC):
@@ -128,21 +123,20 @@ class KeyPointMatcher(ABC):
 
     @abstractmethod
     def match_keypoints(
-        self, keypoints1: ImageKeyPoints, keypoints2: ImageKeyPoints
-    ) -> np.ndarray:
+        self, keypoints_1: ImageKeyPoints, keypoints_2: ImageKeyPoints
+    ) -> Tuple[np.ndarray, np.ndarray]:
         """
         Match keypoints between two sets of descriptors.
 
         Parameters
         ----------
-        keypoints1 : ImageKeyPoints
+        keypoints_1 : ImageKeyPoints
             keypoints and descriptors from the first image
-        keypoints2 : ImageKeyPoints
+        keypoints_2 : ImageKeyPoints
             keypoints and descriptors from the second image
 
         Returns
         -------
-        np.ndarray
-            matches
+        Tuple[np.ndarray, np.ndarray]
+            matches and confidence scores
         """
-        pass

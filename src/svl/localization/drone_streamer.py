@@ -1,6 +1,6 @@
 import logging
 from pathlib import Path
-from typing import Union
+from typing import Dict, List, Optional, Union
 
 import cv2
 import numpy as np
@@ -21,9 +21,8 @@ class DroneImageStreamer:
         truth metadata, the folder should also contain a CSV file with the metadata.
     has_gt : bool
         whether the images have ground truth metadata
-    logger : logging.Logger
+    logger : logging.Logger, optional
         logger to use for logging
-
     """
 
     IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".JPG", ".JPEG", ".PNG"]
@@ -44,7 +43,7 @@ class DroneImageStreamer:
         self,
         image_folder: Union[str, Path],
         has_gt: bool = False,
-        logger: logging.Logger = None,
+        logger: Optional[logging.Logger] = None,
     ) -> None:
         self.image_folder = (
             image_folder if isinstance(image_folder, Path) else Path(image_folder)
@@ -72,15 +71,15 @@ class DroneImageStreamer:
         return new_streamer
 
     @property
-    def image_names(self) -> list[str]:
+    def image_names(self) -> List[str]:
         """List of image names in the streamer."""
         return list(self._image_db.keys())
 
     def _initialize_db(self) -> None:
         """Initialize the image database."""
-        self._image_db = dict()
-        self._num_images = 0
-        self._metadata = None
+        self._image_db: Dict[str, DroneImage] = {}
+        self._num_images: int = 0
+        self._metadata: Optional[pd.DataFrame] = None
         if self.has_gt:
             self._build_image_db_with_gt()
         else:
@@ -90,9 +89,8 @@ class DroneImageStreamer:
     def _build_image_db(self) -> None:
         """Build the image database without ground truth metadata."""
         self.logger.info(f"Building image database for {self.image_folder}")
-        for image_path in tqdm(
-            self.image_folder.glob("*"), total=len(list(self.image_folder.glob("*")))
-        ):
+        entries = sorted(self.image_folder.glob("*"))
+        for image_path in tqdm(entries, total=len(entries)):
             if image_path.suffix in self.IMAGE_EXTENSIONS:
                 drone_image = DroneImage(image_path=image_path)
                 self._image_db[image_path.name] = drone_image
@@ -123,8 +121,9 @@ class DroneImageStreamer:
             raise ValueError(f"Multiple CSV files found in {self.image_folder}")
         csv_file = csv_files[0]
         self.logger.info(f"Building image database with GT from {csv_file}")
-        self._metadata = pd.read_csv(csv_file)
-        for _, row in tqdm(self._metadata.iterrows(), total=len(self._metadata)):
+        metadata = pd.read_csv(csv_file)
+        self._metadata = metadata
+        for _, row in tqdm(metadata.iterrows(), total=len(metadata)):
             image_path = self.image_folder / row["Filename"]
             drone_image = DroneImage(
                 image_path=image_path,
@@ -166,7 +165,10 @@ class DroneImageStreamer:
         image_path = image_path if isinstance(image_path, Path) else Path(image_path)
         if not image_path.exists():
             raise FileNotFoundError(f"Image not found at {image_path}")
-        return cv2.imread(str(image_path), self.cv2_read_mode)
+        image = cv2.imread(str(image_path), self.cv2_read_mode)
+        if image is None:
+            raise ValueError(f"Failed to read image at {image_path}")
+        return image
 
     def __next__(self) -> DroneImage:
         """Get the next image in the streamer."""

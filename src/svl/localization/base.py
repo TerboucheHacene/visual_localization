@@ -344,6 +344,7 @@ class BasePipeline:
         """Validate the geometric plausibility of transformed query corners.
 
         Checks:
+
         1. All transformed corner coordinates are finite.
         2. The quadrilateral is convex (rejects self-intersecting warps).
         3. Its area ratio relative to the satellite image lies in

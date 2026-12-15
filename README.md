@@ -18,6 +18,7 @@ This repo extends the original implementation by adding new features and improve
 - [Satellite Geo-Referenced Database](#satellite-geo-referenced-database)
 - [Drone Image Dataset](#drone-image-dataset)
 - [Visual Localization](#visual-localization)
+- [Benchmark Results](#benchmark-results)
 - [TMS Downloader](#tms-downloader)
 - [Acknowledgments](#acknowledgments)
 - [References](#references)
@@ -183,6 +184,18 @@ metrics = pipeline.compute_metrics(preds)
 
 For a complete example, you can check the **scripts/main.py** script. The script runs the full pipeline on the provided geo-referenced database and query images and saves the results in the **data/output** directory.
 
+## Benchmark Results
+
+Evaluated on the full **WildNav** UAV dataset (`matrice_300_session_1`: 124 images, `matrice_300_session_2`: 78 images; **202 images** total, ~120 m altitude) using SuperPoint + SuperGlue (`outdoor` weights) with GSD-matched query scaling, gimbal-yaw alignment (`0°` offset), and RANSAC homography verification on an NVIDIA RTX 3090, alongside the official [TIERS/wildnav](https://github.com/TIERS/wildnav) reference results:
+
+| Method / Map Configuration | Dataset 1 (`124` imgs) | Dataset 2 (`78` imgs) | Combined (`202` imgs) | `≤ 10 m` | `≤ 20 m` | Avg Latency |
+| :--- | :--- | :--- | :--- | ---: | ---: | ---: |
+| [TIERS/wildnav](https://github.com/TIERS/wildnav) (reference, `< 50 m` criterion) | 77 (`62.1%`) \| MAE `15.82 m` | 44 (`56.4%`) \| MAE `26.58 m` | 121 (`59.9%`) \| MAE `19.73 m` | — | — | — |
+| **SVL** — non-overlapping tiles (`data/map/`, 15 tiles) | 69 (`55.6%`) \| MAE **`7.03 m`** (Med `6.09 m`) | 37 (`47.4%`) \| MAE **`12.31 m`** (Med `9.48 m`) | 106 (`52.5%`) \| MAE **`8.87 m`** (Med `6.79 m`) | 75 (`37.1%`) | 101 (`50.0%`) | `0.53 s/img` |
+| **SVL** — overlapping `3×3` TMS cells (`GeoDataProcessor`, `stride=2`, 35 cells) | **81 (`65.3%`)** \| MAE **`6.99 m`** (Med `6.17 m`) | **54 (`69.2%`)** \| MAE **`15.39 m`**\* (Med `9.18 m`) | **135 (`66.8%`)** \| MAE **`10.35 m`**\* (Med `7.08 m`) | **96 (`47.5%`)** | **125 (`61.9%`)** | `1.11 s/img` |
+
+\*Under the reference `< 50 m` criterion, overlapping `3×3` cells localize **132/202 (`65.3%`)** at **MAE `9.05 m`** (Dataset 2: **51/78 (`65.4%`)**, MAE **`12.34 m`**). The 3 additional matches `> 50 m` are genuine ground-patch matches (`14–20` inliers) during the oblique-pitch (`-60°` to `-67°` gimbal tilt) segment of `matrice_300_session_2`, where the camera optical center projects 50–85 m ahead of the UAV's nadir GPS position (`0` false positives).
+
 
 ## TMS Downloader
 
@@ -278,10 +291,10 @@ output_path
 
 # TODO
 
+* Add oblique-pitch ground-to-UAV back-projection in `BasePipeline`
+* Add local-neighborhood spatial search and temporal trajectory filtering for real-time sequential localization
+* Add modern feature extractors and matchers (e.g., LightGlue, LoFTR / XFeat)
 * Convert SuperPoint and SuperGlue to ONNX format to avoid the need to install PyTorch
-* Add more Deep Learning feature detectors and descriptors
-* Add more Deep Learning matching algorithms
-* Improve the alignment of the query images with the satellite images
 * Add Notebook examples
 * Any other suggestions are welcome
 

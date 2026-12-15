@@ -87,15 +87,14 @@ The snippet below mirrors ``scripts/main.py`` and illustrates how each component
    # 5. Configure query preprocessing
    camera_model = CameraModel(
        focal_length=4.5 / 1000,  # 4.5 mm
-       resolution_height=4056,
-       resolution_width=3040,
-       hfov_deg=82.9,
+       resolution_width=4056,
+       resolution_height=3040,
+       hfov_deg=73.7,
    )
    query_processor = QueryProcessor(
-       processings=["resize"],
+       processings=["resize", "warp"],
        camera_model=camera_model,
-       satellite_resolution=None,
-       size=(800,),
+       satellite_resolution=0.2486,
    )
 
    # 6. Run the localization pipeline

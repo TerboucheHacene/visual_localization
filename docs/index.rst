@@ -75,6 +75,48 @@ predicted GPS coordinates.
 
    Localization example with a sparser set of matched keypoints.
 
+Benchmark Results (WildNav)
+---------------------------
+
+Evaluated on the full **WildNav** UAV dataset (``matrice_300_session_1``: 124 images,
+``matrice_300_session_2``: 78 images; **202 images** total, ~120 m altitude) using
+SuperPoint + SuperGlue (``outdoor``) on an NVIDIA RTX 3090, compared with the official
+`TIERS/wildnav <https://github.com/TIERS/wildnav>`_ reference implementation:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 18 18 18 8 8
+
+   * - Method / Map Configuration
+     - Dataset 1 (124)
+     - Dataset 2 (78)
+     - Combined (202)
+     - ``≤ 10 m``
+     - ``≤ 20 m``
+   * - `TIERS/wildnav <https://github.com/TIERS/wildnav>`_ (reference, ``< 50 m``)
+     - 77 (62.1%) | MAE 15.82 m
+     - 44 (56.4%) | MAE 26.58 m
+     - 121 (59.9%) | MAE 19.73 m
+     - —
+     - —
+   * - **SVL** — ``data/map/`` (15 tiles, 0.53 s/img)
+     - 69 (55.6%) | MAE **7.03 m**
+     - 37 (47.4%) | MAE **12.31 m**
+     - 106 (52.5%) | MAE **8.87 m**
+     - 75 (37.1%)
+     - 101 (50.0%)
+   * - **SVL** — overlapping 3×3 TMS cells (35 cells, 1.11 s/img)
+     - **81 (65.3%)** | MAE **6.99 m**
+     - **54 (69.2%)** | MAE **15.39 m**\*
+     - **135 (66.8%)** | MAE **10.35 m**\*
+     - **96 (47.5%)**
+     - **125 (61.9%)**
+
+\*Under the reference ``< 50 m`` criterion, overlapping 3×3 cells localize **132/202 (65.3%)** at
+**MAE 9.05 m** (Dataset 2: **51/78 (65.4%)**, MAE **12.34 m**). The 3 additional matches ``> 50 m``
+are valid ground-patch matches during the oblique-pitch (``-60°`` to ``-67°``) segment of
+``matrice_300_session_2`` (0 false positives).
+
 .. toctree::
    :maxdepth: 2
    :caption: Getting Started

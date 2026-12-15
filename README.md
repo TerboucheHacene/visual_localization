@@ -5,7 +5,7 @@ This repo implements the algorithms described in the paper [Vision-based GNSS-Fr
 This repo extends the original implementation by adding new features and improvements. The main features of the repo are:
 * **TMS Downloader**: Download satellite imagery from TMS servers.
 * **Visual Localization**: Given a query image, the system will localize the UAV in the satellite geo-referenced database.
-* **Key Point Detection, Description and Matching**: a wrapper around SuperPoint and SuperGlue for key point detection, description and matching.
+* **Key Point Detection, Description and Matching**: PyTorch wrappers around Kornia local feature extractors (`ALIKED`, `DISK`, `XFeat`, `DeDoDe`) and `LightGlue` for keypoint detection, description, and matching.
 * **Drone Image Dataset**: a dataset of drone images with metadata that can be used to assess the accuracy of the localization algorithm.
 * **Satellite Geo-Referenced Database**: a geo-referenced database that contains the satellite images.
 * **Query Processor**: a class that processes the query images (e.g., align the query images with the satellite images).
@@ -45,12 +45,6 @@ First clone the repo:
 ```bash
 git clone git@github.com:TerboucheHacene/visual_localization.git
 cd visual_localization
-```
-
-Then you need to use gitmodules to clone the *superglue_lib* submodule:
-
-```bash
-git submodule update --init --recursive
 ```
 
 To install the dependencies, install [uv](https://docs.astral.sh/uv/) if you don't already have it:
@@ -143,8 +137,9 @@ To localize the UAV in the satellite geo-referenced database, you can use the **
 
 ```python
 import logging
-from svl.keypoint_pipeline.detection_and_description import SuperPointAlgorithm
-from svl.keypoint_pipeline.matcher import SuperGlueMatcher
+from svl.keypoint_pipeline.detection_and_description import ALIKEDAlgorithm
+from svl.keypoint_pipeline.matcher import LightGlueMatcher
+from svl.keypoint_pipeline.typing import ALIKEDConfig, LightGlueConfig
 from svl.localization.base import PipelineConfig
 from svl.localization.drone_streamer import DroneImageStreamer
 from svl.localization.map_reader import SatelliteMapReader
@@ -157,11 +152,11 @@ map_reader = SatelliteMapReader(...)
 # create the drone streamer
 streamer = DroneImageStreamer(...)
 
-# create the detector
-superpoint_algorithm = SuperPointAlgorithm(...)
+# create the detector (Kornia ALIKED, DISK, XFeat, or DeDoDe)
+detector = ALIKEDAlgorithm(ALIKEDConfig(device="cuda"))
 
-# create the matcher
-superglue_matcher = SuperGlueMatcher(...)
+# create the matcher (Kornia LightGlue)
+matcher = LightGlueMatcher(LightGlueConfig(device="cuda", features="aliked"))
 
 # create the query processor
 query_processor = QueryProcessor(...)
@@ -176,8 +171,8 @@ logger = logging.getLogger("svl.Pipeline")
 pipeline = Pipeline(
     map_reader=map_reader,
     drone_streamer=streamer,
-    detector=superpoint_algorithm,
-    matcher=superglue_matcher,
+    detector=detector,
+    matcher=matcher,
     query_processor=query_processor,
     config=config,
     logger=logger,
@@ -192,15 +187,15 @@ For a complete example, you can check the **scripts/main.py** script. The script
 
 ## Benchmark Results
 
-Evaluated on the full **WildNav** UAV dataset (`matrice_300_session_1`: 124 images, `matrice_300_session_2`: 78 images; **202 images** total, ~120 m altitude) using SuperPoint + SuperGlue (`outdoor` weights) with GSD-matched query scaling, gimbal-yaw alignment (`0°` offset), and RANSAC homography verification on an NVIDIA RTX 3090, alongside the official [TIERS/wildnav](https://github.com/TIERS/wildnav) reference results:
+Evaluated on the full **WildNav** UAV dataset (`matrice_300_session_1`: 124 images, `matrice_300_session_2`: 78 images; **202 images** total, ~120 m altitude) using Kornia **ALIKED (`aliked-n16rot`) + LightGlue** (`filter_threshold=0.5`, adaptive early exit) with GSD-matched query scaling, gimbal-yaw alignment (`0°` offset), and RANSAC homography verification on an NVIDIA RTX 3090, alongside the official [TIERS/wildnav](https://github.com/TIERS/wildnav) reference results:
 
 | Method / Map Configuration | Dataset 1 (`124` imgs) | Dataset 2 (`78` imgs) | Combined (`202` imgs) | `≤ 10 m` | `≤ 20 m` | Avg Latency |
 | :--- | :--- | :--- | :--- | ---: | ---: | ---: |
 | [TIERS/wildnav](https://github.com/TIERS/wildnav) (reference, `< 50 m` criterion) | 77 (`62.1%`) \| MAE `15.82 m` | 44 (`56.4%`) \| MAE `26.58 m` | 121 (`59.9%`) \| MAE `19.73 m` | — | — | — |
-| **SVL** — non-overlapping tiles (`data/map/`, 15 tiles) | 69 (`55.6%`) \| MAE **`7.03 m`** (Med `6.09 m`) | 37 (`47.4%`) \| MAE **`12.31 m`** (Med `9.48 m`) | 106 (`52.5%`) \| MAE **`8.87 m`** (Med `6.79 m`) | 75 (`37.1%`) | 101 (`50.0%`) | `0.53 s/img` |
-| **SVL** — overlapping `3×3` TMS cells (`GeoDataProcessor`, `stride=2`, 35 cells) | **81 (`65.3%`)** \| MAE **`6.99 m`** (Med `6.17 m`) | **54 (`69.2%`)** \| MAE **`15.39 m`**\* (Med `9.18 m`) | **135 (`66.8%`)** \| MAE **`10.35 m`**\* (Med `7.08 m`) | **96 (`47.5%`)** | **125 (`61.9%`)** | `1.11 s/img` |
+| **SVL** — non-overlapping tiles (`data/map/`, 15 tiles) | 70 (`56.5%`) \| MAE **`7.27 m`** (Med `6.58 m`) | 40 (`51.3%`) \| MAE **`13.10 m`**\* (Med `8.06 m`) | 110 (`54.5%`) \| MAE **`9.39 m`**\* (Med `6.79 m`) | 78 (`38.6%`) | 102 (`50.5%`) | **`0.24 s/img`** |
+| **SVL** — overlapping `3×3` TMS cells (`GeoDataProcessor`, `stride=2`, 35 cells) | **84 (`67.7%`)** \| MAE **`7.23 m`** (Med `6.52 m`) | **59 (`75.6%`)** \| MAE **`10.28 m`**\* (Med `7.88 m`) | **143 (`70.8%`)** \| MAE **`8.49 m`**\* (Med `6.83 m`) | **106 (`52.5%`)** | **140 (`69.3%`)** | **`0.40 s/img`** |
 
-\*Under the reference `< 50 m` criterion, overlapping `3×3` cells localize **132/202 (`65.3%`)** at **MAE `9.05 m`** (Dataset 2: **51/78 (`65.4%`)**, MAE **`12.34 m`**). The 3 additional matches `> 50 m` are genuine ground-patch matches (`14–20` inliers) during the oblique-pitch (`-60°` to `-67°` gimbal tilt) segment of `matrice_300_session_2`, where the camera optical center projects 50–85 m ahead of the UAV's nadir GPS position (`0` false positives).
+\*Under the reference `< 50 m` criterion, overlapping `3×3` cells localize **142/202 (`70.3%`)** at **MAE `8.07 m`** (Dataset 2: **58/78 (`74.4%`)**, MAE **`9.30 m`**), and non-overlapping `data/map/` tiles localize **108/202 (`53.5%`)** at **MAE `8.61 m`**. The remaining 1–2 matches `> 50 m` are genuine ground-patch matches (`14–83` inliers) during the oblique-pitch (`-51°` to `-66°` gimbal tilt) segment of `matrice_300_session_2`, where the camera optical center projects 50–70 m ahead of the UAV's nadir GPS position (`0` false positives).
 
 
 ## TMS Downloader
@@ -299,8 +294,8 @@ output_path
 
 * Add oblique-pitch ground-to-UAV back-projection in `BasePipeline`
 * Add local-neighborhood spatial search and temporal trajectory filtering for real-time sequential localization
-* Add modern feature extractors and matchers (e.g., LightGlue, LoFTR / XFeat)
-* Convert SuperPoint and SuperGlue to ONNX format to avoid the need to install PyTorch
+* Add detector-free dense matchers (e.g., `LoFTR` / `RoMa`) for low-texture terrain
+* Support ONNX Runtime inference (`kornia.feature.OnnxLightGlue`) for lightweight deployment
 * Add Notebook examples
 * Any other suggestions are welcome
 
@@ -309,15 +304,16 @@ output_path
 
 The original implementation of the paper can be found [here](https://github.com/TIERS/wildnav). I would like to thank the authors of the paper for making their code available.
 
-I would also like to thank the authors of the SuperPoint/SuperGlue for making their code available. The code as well as the weights can be found [here](https://github.com/magicleap/SuperGluePretrainedNetwork).
+I would also like to thank the [Kornia](https://github.com/kornia/kornia) maintainers and the authors of ALIKED, DISK, XFeat, DeDoDe, and LightGlue for making their open-source implementations and pretrained weights available.
 
 Finally, I hope this project will be useful for other researchers and developers who are working on visual localization for UAVs using satellite imagery.
 
 # References
 
 * [Vision-based GNSS-Free Localization for UAVs in the Wild](https://arxiv.org/abs/2210.09727)
-* [SuperPoint: Self-Supervised Interest Point Detection and Description](https://arxiv.org/abs/1712.07629)
-* [SuperGlue: Learning Feature Matching with Graph Neural Networks](https://arxiv.org/abs/1911.11763)
+* [ALIKED: A Lighter Keypoint and Descriptor Extraction Network via Deformable Transformation](https://arxiv.org/abs/2304.03608)
+* [LightGlue: Local Feature Matching at Light Speed](https://arxiv.org/abs/2306.13643)
+* [Kornia: an Open Source Differentiable Computer Vision Library for PyTorch](https://arxiv.org/abs/1910.02190)
 
 
 # License

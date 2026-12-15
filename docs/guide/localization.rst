@@ -14,12 +14,15 @@ For each drone query image yielded by
 1. **Query preprocessing**: :class:`~svl.localization.preprocessing.QueryProcessor` resizes
    and/or warps the drone image.
 2. **Feature extraction**: :class:`~svl.keypoint_pipeline.base.CombinedKeyPointAlgorithm`
-   (e.g. :class:`~svl.keypoint_pipeline.detection_and_description.SuperPointAlgorithm`) detects
+   (e.g. :class:`~svl.keypoint_pipeline.detection_and_description.ALIKEDAlgorithm`,
+   :class:`~svl.keypoint_pipeline.detection_and_description.DISKAlgorithm`,
+   :class:`~svl.keypoint_pipeline.detection_and_description.XFeatAlgorithm`, or
+   :class:`~svl.keypoint_pipeline.detection_and_description.DeDoDeAlgorithm`) detects
    keypoints and computes descriptors on the query image (database satellite images are
    pre-described once via ``map_reader.describe_db_images(detector)``). When warping produces
    black rotation borders, keypoints outside the eroded ``DroneImage.valid_mask`` are filtered out.
 3. **Keypoint matching**: :class:`~svl.keypoint_pipeline.base.KeyPointMatcher` (e.g.
-   :class:`~svl.keypoint_pipeline.matcher.SuperGlueMatcher`) matches query keypoints against
+   :class:`~svl.keypoint_pipeline.matcher.LightGlueMatcher`) matches query keypoints against
    every satellite image in the map reader.
 4. **Geometric verification & ranking**: For candidate images with enough matches,
    ``cv2.findHomography`` estimates a projective transform (configured via
@@ -63,7 +66,7 @@ Query Preprocessing
 ``processings`` (``"resize"``, ``"warp"``):
 
 * **Fixed-size resizing**: Provide ``size=(800,)`` (longest edge) or ``size=(width, height)``
-  to resize images using SuperGlue's ``process_resize`` helper.
+  to resize images using :func:`~svl.utils.image.compute_resized_dimensions`.
 * **Resolution-matched resizing (GSD)**: Omit ``size`` and pass both a
   :class:`~svl.tms.data_structures.CameraModel` and ``satellite_resolution`` (meters/pixel,
   e.g. from :func:`~svl.tms.geo.resolution_at_zoom_level`). The drone image is scaled based on
@@ -97,8 +100,8 @@ Tuning Homography & Matching
 ----------------------------
 
 Use :class:`~svl.localization.base.PipelineConfig`,
-:class:`~svl.keypoint_pipeline.typing.SuperPointConfig`, and
-:class:`~svl.keypoint_pipeline.typing.SuperGlueConfig` to balance recall, precision, and speed:
+:class:`~svl.keypoint_pipeline.typing.ALIKEDConfig`, and
+:class:`~svl.keypoint_pipeline.typing.LightGlueConfig` to balance recall, precision, and speed:
 
 .. code-block:: python
 

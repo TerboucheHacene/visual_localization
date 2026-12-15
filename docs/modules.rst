@@ -13,8 +13,8 @@ This section documents the public modules, classes, and functions of the ``svl``
      - Map readers, drone image streaming, query preprocessing, localization pipelines, and cell
        dataset generation.
    * - :doc:`svl.keypoint_pipeline`
-     - Abstract detector/descriptor/matcher interfaces, SuperPoint & SuperGlue wrappers, and
-       ``ImageKeyPoints`` container.
+     - Abstract detector/descriptor/matcher interfaces, Kornia feature extractor & LightGlue
+       wrappers, and ``ImageKeyPoints`` container.
    * - :doc:`svl.tms`
      - Web Mercator projection math, ``Tile``/``FlightZone``/``CameraModel`` data structures,
        and TMS tile/mosaic downloaders.

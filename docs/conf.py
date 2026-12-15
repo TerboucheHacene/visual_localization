@@ -6,7 +6,7 @@
 import os
 import sys
 
-# Ensure both `svl` and `superglue_lib` under `src/` are importable by autodoc
+# Ensure `svl` under `src/` is importable by autodoc
 sys.path.insert(0, os.path.abspath("../src"))
 
 # -- Project information -----------------------------------------------------
@@ -33,13 +33,13 @@ exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 # -- Autodoc & Napoleon configuration ----------------------------------------
 autodoc_mock_imports = [
     "cv2",
+    "kornia",
     "matplotlib",
     "numpy",
     "pandas",
     "rasterio",
     "requests",
     "scipy",
-    "superglue_lib",
     "torch",
     "torchvision",
     "tqdm",

@@ -6,7 +6,6 @@ import matplotlib.cm as cm
 import numpy as np
 from tqdm import tqdm
 
-from superglue_lib.models.utils import make_matching_plot_fast
 from svl.keypoint_pipeline.base import CombinedKeyPointAlgorithm, KeyPointMatcher
 from svl.keypoint_pipeline.typing import ImageKeyPoints
 from svl.localization.base import BasePipeline, PipelineConfig
@@ -16,6 +15,7 @@ from svl.localization.preprocessing import QueryProcessor
 from svl.tms.data_structures import DroneImage, TileImage
 from svl.tms.geo import haversine_distance
 from svl.tms.schemas import GpsCoordinate
+from svl.utils.image import make_matching_plot
 
 
 class TilePipeline(BasePipeline):
@@ -242,6 +242,8 @@ class TilePipeline(BasePipeline):
                 output_path
                 and matched_image.image is not None
                 and matched_image.key_points is not None
+                and matched_kpts0 is not None
+                and matched_kpts1 is not None
             ):
                 viz_satellite_image = matched_image.image.copy()
                 viz_satellite_image = self.draw_transform_polygon_on_image(
@@ -258,7 +260,7 @@ class TilePipeline(BasePipeline):
                     Path(output_path) if isinstance(output_path, str) else output_path
                 )
                 viz_path = out_dir / f"{drone_image.name}_viz.jpg"
-                out = make_matching_plot_fast(
+                out = make_matching_plot(
                     image0=viz_drone_image,
                     image1=viz_satellite_image,
                     kpts0=drone_kps.keypoints,

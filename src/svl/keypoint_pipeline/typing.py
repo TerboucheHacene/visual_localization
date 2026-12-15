@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Union
 
 import numpy as np
@@ -11,32 +11,62 @@ import torch
 @dataclass
 class DetectorConfig(ABC):
     name: str
+    device: str = "cpu"
 
 
 @dataclass
-class SuperPointConfig(DetectorConfig):
-    name: str = "SuperPoint"
+class ALIKEDConfig(DetectorConfig):
+    name: str = "ALIKED"
     device: str = "cpu"
-    nms_radius: int = 4
-    keypoint_threshold: float = 0.005
-    max_keypoints: int = -1
+    model_name: str = "aliked-n16rot"
+    max_keypoints: int = 2048
+    detection_threshold: float = 0.05
+    nms_radius: int = 2
+
+
+@dataclass
+class DISKConfig(DetectorConfig):
+    name: str = "DISK"
+    device: str = "cpu"
+    checkpoint: str = "depth"
+    max_keypoints: Optional[int] = 2048
+    window_size: int = 5
+    score_threshold: float = 0.0
+
+
+@dataclass
+class XFeatConfig(DetectorConfig):
+    name: str = "XFeat"
+    device: str = "cpu"
+    max_keypoints: int = 4096
+    detection_threshold: float = 0.05
+
+
+@dataclass
+class DeDoDeConfig(DetectorConfig):
+    name: str = "DeDoDe"
+    device: str = "cpu"
+    detector_weights: str = "L-C4-v2"
+    descriptor_weights: str = "G-upright"
+    max_keypoints: int = 2048
 
 
 @dataclass
 class MatcherConfig(ABC):
     name: str
+    device: str = "cpu"
 
 
 @dataclass
-class SuperGlueConfig(MatcherConfig):
-    name: str = "SuperGlue"
+class LightGlueConfig(MatcherConfig):
+    name: str = "LightGlue"
     device: str = "cpu"
-    weights: str = "outdoor"
-    descriptor_dim: int = 256
-    keypoint_encoder: List[int] = field(default_factory=lambda: [32, 64, 128, 256])
-    GNN_layers: List[str] = field(default_factory=lambda: ["self", "cross"] * 9)
-    sinkhorn_iterations: int = 100
-    match_threshold: float = 0.2
+    features: str = "aliked"
+    filter_threshold: float = 0.5
+    depth_confidence: float = 0.95
+    width_confidence: float = 0.99
+    flash: bool = True
+    mp: bool = False
 
 
 @dataclass
@@ -128,13 +158,13 @@ class ImageKeyPoints:
             self.descriptors, torch.Tensor
         ):
             scores = (
-                self.scores.numpy()
+                self.scores.detach().cpu().numpy()
                 if isinstance(self.scores, torch.Tensor)
                 else self.scores
             )
             return ImageKeyPoints(
-                keypoints=self.keypoints.numpy(),
-                descriptors=self.descriptors.numpy(),
+                keypoints=self.keypoints.detach().cpu().numpy(),
+                descriptors=self.descriptors.detach().cpu().numpy(),
                 scores=scores,
                 image_size=self.image_size,
             )
@@ -159,9 +189,13 @@ class ImageKeyPoints:
         self._is_torch = True
         if not self.is_torch:
             return ImageKeyPoints(
-                keypoints=torch.tensor(self.keypoints),
-                descriptors=torch.tensor(self.descriptors),
-                scores=torch.tensor(self.scores) if self.scores is not None else None,
+                keypoints=torch.as_tensor(self.keypoints, dtype=torch.float32),
+                descriptors=torch.as_tensor(self.descriptors, dtype=torch.float32),
+                scores=(
+                    torch.as_tensor(self.scores, dtype=torch.float32)
+                    if self.scores is not None
+                    else None
+                ),
                 image_size=self.image_size,
             )
         return self

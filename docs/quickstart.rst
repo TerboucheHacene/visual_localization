@@ -31,9 +31,9 @@ The snippet below mirrors ``scripts/main.py`` and illustrates how each component
 
    import torch
 
-   from svl.keypoint_pipeline.detection_and_description import SuperPointAlgorithm
-   from svl.keypoint_pipeline.matcher import SuperGlueMatcher
-   from svl.keypoint_pipeline.typing import SuperGlueConfig, SuperPointConfig
+   from svl.keypoint_pipeline.detection_and_description import ALIKEDAlgorithm
+   from svl.keypoint_pipeline.matcher import LightGlueMatcher
+   from svl.keypoint_pipeline.typing import ALIKEDConfig, LightGlueConfig
    from svl.localization.drone_streamer import DroneImageStreamer
    from svl.localization.map_reader import SatelliteMapReader
    from svl.localization.pipeline import Pipeline, PipelineConfig
@@ -48,23 +48,22 @@ The snippet below mirrors ``scripts/main.py`` and illustrates how each component
 
    device = "cuda" if torch.cuda.is_available() else "cpu"
 
-   # 1. Initialize SuperPoint detector/descriptor
-   superpoint = SuperPointAlgorithm(
-       SuperPointConfig(
+   # 1. Initialize Kornia ALIKED detector/descriptor
+   detector = ALIKEDAlgorithm(
+       ALIKEDConfig(
            device=device,
-           nms_radius=4,
-           keypoint_threshold=0.01,
-           max_keypoints=-1,
+           model_name="aliked-n16rot",
+           max_keypoints=2048,
+           detection_threshold=0.05,
        )
    )
 
-   # 2. Initialize SuperGlue matcher
-   superglue = SuperGlueMatcher(
-       SuperGlueConfig(
+   # 2. Initialize Kornia LightGlue matcher
+   matcher = LightGlueMatcher(
+       LightGlueConfig(
            device=device,
-           weights="outdoor",
-           sinkhorn_iterations=20,
-           match_threshold=0.5,
+           features="aliked",
+           filter_threshold=0.5,
        )
    )
 
@@ -77,7 +76,7 @@ The snippet below mirrors ``scripts/main.py`` and illustrates how each component
    map_reader.initialize_db()
    map_reader.setup_db()
    map_reader.resize_db_images()
-   map_reader.describe_db_images(superpoint)
+   map_reader.describe_db_images(detector)
 
    # 4. Stream drone query images (with ground-truth CSV metadata)
    streamer = DroneImageStreamer(
@@ -103,8 +102,8 @@ The snippet below mirrors ``scripts/main.py`` and illustrates how each component
    pipeline = Pipeline(
        map_reader=map_reader,
        drone_streamer=streamer,
-       detector=superpoint,
-       matcher=superglue,
+       detector=detector,
+       matcher=matcher,
        query_processor=query_processor,
        config=PipelineConfig(),
        logger=logging.getLogger("svl.Pipeline"),

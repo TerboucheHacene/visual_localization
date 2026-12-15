@@ -3,8 +3,8 @@ from typing import Callable, Dict, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
-from superglue_lib.models.utils import process_resize
 from svl.tms.data_structures import CameraModel, DroneImage
+from svl.utils.image import compute_resized_dimensions
 
 
 def get_intrinsics(camera_model: CameraModel, scale: float = 1.0) -> np.ndarray:
@@ -144,7 +144,7 @@ class QueryProcessor:
         image = query.image
         if self.size is not None:
             height, width = image.shape[:2]
-            new_width, new_height = process_resize(width, height, self.size)
+            new_width, new_height = compute_resized_dimensions(width, height, self.size)
             resized_image = cv2.resize(
                 image, (new_width, new_height), interpolation=cv2.INTER_AREA
             )
@@ -280,12 +280,13 @@ class QueryProcessor:
         rot_mat[0, 2] += new_width / 2.0 - cx
         rot_mat[1, 2] += new_height / 2.0 - cy
 
+        border_val = (0, 0, 0) if query.image.ndim == 3 else (0,)
         warped_image = cv2.warpAffine(
             query.image,
             rot_mat,
             (new_width, new_height),
             flags=cv2.INTER_LINEAR,
-            borderValue=(0,),
+            borderValue=border_val,
         )
         valid_mask = cv2.warpAffine(
             np.full((height, width), 255, dtype=np.uint8),

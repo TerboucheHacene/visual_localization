@@ -35,3 +35,11 @@ I/O Parsers
    :members:
    :undoc-members:
    :show-inheritance:
+
+Image Utilities
+---------------
+
+.. automodule:: svl.utils.image
+   :members:
+   :undoc-members:
+   :show-inheritance:

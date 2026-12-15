@@ -44,13 +44,14 @@ class DroneImageStreamer:
         image_folder: Union[str, Path],
         has_gt: bool = False,
         logger: Optional[logging.Logger] = None,
+        cv2_read_mode: int = cv2.IMREAD_GRAYSCALE,
     ) -> None:
         self.image_folder = (
             image_folder if isinstance(image_folder, Path) else Path(image_folder)
         )
         if not self.image_folder.exists():
             raise FileNotFoundError(f"Image folder not found at {self.image_folder}")
-        self.cv2_read_mode = cv2.IMREAD_GRAYSCALE
+        self.cv2_read_mode = cv2_read_mode
         if logger is None:
             logger = logging.getLogger(__name__)
         self.logger = logger
@@ -65,6 +66,7 @@ class DroneImageStreamer:
             image_folder=self.image_folder,
             has_gt=self.has_gt,
             logger=self.logger,
+            cv2_read_mode=self.cv2_read_mode,
         )
         new_streamer._image_db = {**self._image_db, **other._image_db}
         new_streamer._num_images = len(new_streamer._image_db)

@@ -210,7 +210,7 @@ def test_localize_cli_smoke(tmp_path: Path):
     )
     sat_kpts = q_kpts + np.array([50.0, 50.0], dtype=np.float32)
 
-    class _FakeSuperPoint:
+    class _FakeDetector:
         def __init__(self, config):
             self.config = config
             self._call = 0
@@ -225,7 +225,7 @@ def test_localize_cli_smoke(tmp_path: Path):
                 image_size=[image.shape[0], image.shape[1]],
             )
 
-    class _FakeSuperGlue:
+    class _FakeMatcher:
         def __init__(self, config):
             self.config = config
 
@@ -234,8 +234,8 @@ def test_localize_cli_smoke(tmp_path: Path):
             return np.arange(n, dtype=np.int32), np.full(n, 0.9, dtype=np.float32)
 
     with (
-        patch("svl.cli.SuperPointAlgorithm", _FakeSuperPoint),
-        patch("svl.cli.SuperGlueMatcher", _FakeSuperGlue),
+        patch("svl.cli.ALIKEDAlgorithm", _FakeDetector),
+        patch("svl.cli.LightGlueMatcher", _FakeMatcher),
     ):
         metrics = run_localize(
             [
@@ -260,8 +260,8 @@ def test_localize_cli_smoke(tmp_path: Path):
 
     # Also verify --no-gt --no-viz runs cleanly
     with (
-        patch("svl.cli.SuperPointAlgorithm", _FakeSuperPoint),
-        patch("svl.cli.SuperGlueMatcher", _FakeSuperGlue),
+        patch("svl.cli.ALIKEDAlgorithm", _FakeDetector),
+        patch("svl.cli.LightGlueMatcher", _FakeMatcher),
     ):
         no_gt_metrics = run_localize(
             [

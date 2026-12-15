@@ -5,27 +5,20 @@ Prerequisites
 -------------
 
 * **Python** ``>= 3.10, < 3.13``
-* **Git** (with submodule support for ``superglue_lib``)
+* **Git**
 * **uv** for fast dependency management
-* *(Optional)* **CUDA-capable GPU** for accelerated SuperPoint/SuperGlue inference
+* *(Optional)* **CUDA-capable GPU** for accelerated Kornia feature extraction and LightGlue matching
 
 Clone the Repository
 --------------------
-
-Clone the repository and initialize the ``superglue_lib`` git submodule
-(`Magic Leap SuperGluePretrainedNetwork <https://github.com/magicleap/SuperGluePretrainedNetwork>`_):
 
 .. code-block:: bash
 
    git clone https://github.com/TerboucheHacene/visual_localization.git
    cd visual_localization
-   git submodule update --init --recursive
 
-.. note::
-
-   If you forget to initialize the submodule, imports from ``superglue_lib`` (used by
-   :class:`~svl.keypoint_pipeline.detection_and_description.SuperPointAlgorithm` and
-   :class:`~svl.keypoint_pipeline.matcher.SuperGlueMatcher`) will fail.
+Pretrained feature extractor and LightGlue weights are downloaded automatically on first run
+by Kornia into your PyTorch hub cache.
 
 Install Dependencies with uv
 ----------------------------

@@ -19,13 +19,13 @@ import cv2
 import numpy as np
 from tqdm import tqdm
 
-from superglue_lib.models.utils import process_resize
 from svl.keypoint_pipeline.base import CombinedKeyPointAlgorithm, KeyPointMatcher
 from svl.keypoint_pipeline.typing import ImageKeyPoints
 from svl.localization.drone_streamer import DroneImageStreamer
 from svl.localization.preprocessing import QueryProcessor
 from svl.tms.data_structures import DroneImage
 from svl.tms.schemas import GpsCoordinate
+from svl.utils.image import compute_resized_dimensions
 
 
 class MapItemProtocol(Protocol):
@@ -195,7 +195,9 @@ class BaseMapReader(ABC, Generic[MapItemT]):
         if self.resize_size is None:
             return image
         height, width = image.shape[:2]
-        new_width, new_height = process_resize(width, height, self.resize_size)
+        new_width, new_height = compute_resized_dimensions(
+            width, height, self.resize_size
+        )
         resized_image = cv2.resize(
             image, (new_width, new_height), interpolation=cv2.INTER_AREA
         )

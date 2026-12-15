@@ -4,13 +4,26 @@ import argparse
 import logging
 from pathlib import Path
 from pprint import pprint
-from typing import Any, Dict, Optional, Sequence
+from typing import Any, Dict, Optional, Sequence, Tuple
 
+import cv2
 import torch
 
-from svl.keypoint_pipeline.detection_and_description import SuperPointAlgorithm
-from svl.keypoint_pipeline.matcher import SuperGlueMatcher
-from svl.keypoint_pipeline.typing import SuperGlueConfig, SuperPointConfig
+from svl.keypoint_pipeline.base import CombinedKeyPointAlgorithm
+from svl.keypoint_pipeline.detection_and_description import (
+    ALIKEDAlgorithm,
+    DeDoDeAlgorithm,
+    DISKAlgorithm,
+    XFeatAlgorithm,
+)
+from svl.keypoint_pipeline.matcher import LightGlueMatcher
+from svl.keypoint_pipeline.typing import (
+    ALIKEDConfig,
+    DeDoDeConfig,
+    DISKConfig,
+    LightGlueConfig,
+    XFeatConfig,
+)
 from svl.localization.base import PipelineConfig
 from svl.localization.drone_streamer import DroneImageStreamer
 from svl.localization.map_reader import SatelliteMapReader
@@ -25,6 +38,49 @@ def resolve_device(device: str) -> str:
     if device == "auto":
         return "cuda" if torch.cuda.is_available() else "cpu"
     return device
+
+
+def _build_detector_and_feature_name(
+    args: argparse.Namespace, device: str
+) -> Tuple[CombinedKeyPointAlgorithm, str]:
+    """Instantiate the selected Kornia local feature extractor and matching LightGlue key."""
+    if args.detector == "aliked":
+        detector: CombinedKeyPointAlgorithm = ALIKEDAlgorithm(
+            ALIKEDConfig(
+                device=device,
+                model_name=args.aliked_model,
+                max_keypoints=args.max_keypoints,
+                detection_threshold=args.detection_threshold,
+                nms_radius=args.nms_radius,
+            )
+        )
+        return detector, "aliked"
+    if args.detector == "disk":
+        detector = DISKAlgorithm(
+            DISKConfig(
+                device=device,
+                max_keypoints=args.max_keypoints if args.max_keypoints > 0 else None,
+            )
+        )
+        return detector, "disk"
+    if args.detector == "xfeat":
+        detector = XFeatAlgorithm(
+            XFeatConfig(
+                device=device,
+                max_keypoints=args.max_keypoints if args.max_keypoints > 0 else 4096,
+                detection_threshold=args.detection_threshold,
+            )
+        )
+        return detector, "xfeat"
+    if args.detector == "dedode":
+        detector = DeDoDeAlgorithm(
+            DeDoDeConfig(
+                device=device,
+                max_keypoints=args.max_keypoints if args.max_keypoints > 0 else 2048,
+            )
+        )
+        return detector, "dedodeg"
+    raise ValueError(f"Unsupported detector '{args.detector}'.")
 
 
 def build_localize_parser() -> argparse.ArgumentParser:
@@ -64,7 +120,13 @@ def build_localize_parser() -> argparse.ArgumentParser:
         "--device",
         choices=["auto", "cuda", "cpu"],
         default="auto",
-        help="Inference device for SuperPoint/SuperGlue (default: auto).",
+        help="Inference device for Kornia feature extraction and LightGlue matching (default: auto).",
+    )
+    parser.add_argument(
+        "--color-mode",
+        choices=["grayscale", "rgb"],
+        default="grayscale",
+        help="Image loading mode for map and query imagery (default: grayscale).",
     )
     parser.add_argument(
         "--map-resize",
@@ -145,40 +207,52 @@ def build_localize_parser() -> argparse.ArgumentParser:
         help="Disable homography polygon convexity/area/edge-ratio checks.",
     )
     parser.add_argument(
-        "--nms-radius",
-        type=int,
-        default=4,
-        help="SuperPoint non-maximum suppression radius (default: 4).",
+        "--detector",
+        choices=["aliked", "disk", "xfeat", "dedode"],
+        default="aliked",
+        help="Kornia local feature extractor paired with LightGlue (default: aliked).",
     )
     parser.add_argument(
-        "--keypoint-threshold",
+        "--aliked-model",
+        choices=["aliked-n16rot", "aliked-n16"],
+        default="aliked-n16rot",
+        help="ALIKED pretrained checkpoint variant (default: aliked-n16rot).",
+    )
+    parser.add_argument(
+        "--nms-radius",
+        type=int,
+        default=2,
+        help="ALIKED non-maximum suppression radius (default: 2).",
+    )
+    parser.add_argument(
+        "--detection-threshold",
         type=float,
-        default=0.01,
-        help="SuperPoint keypoint detection threshold (default: 0.01).",
+        default=0.05,
+        help="Keypoint detection threshold for ALIKED/XFeat (default: 0.05).",
     )
     parser.add_argument(
         "--max-keypoints",
         type=int,
-        default=-1,
-        help="SuperPoint maximum number of keypoints (-1 for unlimited).",
-    )
-    parser.add_argument(
-        "--weights",
-        choices=["outdoor", "indoor"],
-        default="outdoor",
-        help="SuperGlue pretrained weights (default: outdoor).",
-    )
-    parser.add_argument(
-        "--sinkhorn-iterations",
-        type=int,
-        default=20,
-        help="SuperGlue Sinkhorn optimal transport iterations (default: 20).",
+        default=2048,
+        help="Maximum number of keypoints per image (-1 for unlimited, default: 2048).",
     )
     parser.add_argument(
         "--match-threshold",
         type=float,
         default=0.5,
-        help="SuperGlue match confidence threshold (default: 0.5).",
+        help="LightGlue match confidence filter threshold (default: 0.5).",
+    )
+    parser.add_argument(
+        "--depth-confidence",
+        type=float,
+        default=0.95,
+        help="LightGlue early-stopping depth confidence (-1 disables, default: 0.95).",
+    )
+    parser.add_argument(
+        "--width-confidence",
+        type=float,
+        default=0.99,
+        help="LightGlue point-pruning width confidence (-1 disables, default: 0.99).",
     )
     parser.add_argument(
         "--log-level",
@@ -202,41 +276,42 @@ def run_localize(argv: Optional[Sequence[str]] = None) -> Dict[str, Any]:
     )
 
     device = resolve_device(args.device)
-    logging.getLogger(__name__).info(f"Running SVL localization on device: {device}")
-
-    superpoint = SuperPointAlgorithm(
-        SuperPointConfig(
-            device=device,
-            nms_radius=args.nms_radius,
-            keypoint_threshold=args.keypoint_threshold,
-            max_keypoints=args.max_keypoints,
-        )
+    logging.getLogger(__name__).info(
+        f"Running SVL localization with {args.detector}+LightGlue on device: {device}"
     )
-    superglue = SuperGlueMatcher(
-        SuperGlueConfig(
+
+    detector, lg_features = _build_detector_and_feature_name(args, device)
+    matcher = LightGlueMatcher(
+        LightGlueConfig(
             device=device,
-            weights=args.weights,
-            sinkhorn_iterations=args.sinkhorn_iterations,
-            match_threshold=args.match_threshold,
+            features=lg_features,
+            filter_threshold=args.match_threshold,
+            depth_confidence=args.depth_confidence,
+            width_confidence=args.width_confidence,
         )
     )
 
+    cv2_read_mode = (
+        cv2.IMREAD_COLOR if args.color_mode == "rgb" else cv2.IMREAD_GRAYSCALE
+    )
     resize_size = (args.map_resize,) if args.map_resize > 0 else None
     map_reader = SatelliteMapReader(
         db_path=args.map_dir,
         resize_size=resize_size,
+        cv2_read_mode=cv2_read_mode,
         logger=logging.getLogger("svl.SatelliteMapReader"),
     )
     map_reader.initialize_db()
     map_reader.setup_db()
     if resize_size is not None:
         map_reader.resize_db_images()
-    map_reader.describe_db_images(superpoint)
+    map_reader.describe_db_images(detector)
 
     has_gt = not args.no_gt
     streamer = DroneImageStreamer(
         image_folder=args.query_dir,
         has_gt=has_gt,
+        cv2_read_mode=cv2_read_mode,
         logger=logging.getLogger("svl.DroneImageStreamer"),
     )
 
@@ -264,8 +339,8 @@ def run_localize(argv: Optional[Sequence[str]] = None) -> Dict[str, Any]:
     pipeline = Pipeline(
         map_reader=map_reader,
         drone_streamer=streamer,
-        detector=superpoint,
-        matcher=superglue,
+        detector=detector,
+        matcher=matcher,
         query_processor=query_processor,
         config=pipeline_config,
         logger=logging.getLogger("svl.Pipeline"),
